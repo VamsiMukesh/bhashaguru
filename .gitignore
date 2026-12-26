@@ -1,0 +1,5 @@
+
+.env
+bhashaguru_data/
+*.wav
+__pycache__/
