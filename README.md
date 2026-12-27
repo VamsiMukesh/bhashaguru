@@ -21,6 +21,9 @@ A voice-first active recall study app built with **Python**, **Streamlit**, and 
 | **Document AI (Parse)** | Extracts printed or scanned PDFs into structured Markdown across 23 languages |
 | **Sarvam Prism** | System-1 scoring returning 0–3 accuracy/clarity scores, bluff probability, and verdicts |
 
+**Live Demo:** https://bhashaguru-studio.streamlit.app/
+**Demo Video:** https://drive.google.com/file/d/12_vb2384n0heWnixduefRL42vueuHSPk/view?usp=sharing
+
 ## Setup & Run Locally
 
 1. **Clone the repository**
