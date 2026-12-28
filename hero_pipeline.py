@@ -174,18 +174,22 @@ HERO_HTML = r"""<!DOCTYPE html>
   /* ── Full-Width Edge-to-Edge Pipeline ─────────────────────────────────── */
   .pipeline-wrap {
     width: 100%;
+    max-width: 100%;
     position: relative;
     z-index: 2;
     flex-shrink: 0;
+    overflow: hidden;
   }
 
   .pipeline {
     width: 100%;
+    max-width: 100%;
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--orb-slot) minmax(0, 1fr);
     align-items: center;
     gap: clamp(8px, 1vw, 14px);
     position: relative;
+    overflow: hidden;
     transition: grid-template-columns 0.25s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
@@ -516,6 +520,219 @@ HERO_HTML = r"""<!DOCTYPE html>
   .tooltip-t { font-size: 11.4px; font-weight: 600; color: var(--text); margin-bottom: 2px; }
   .tooltip-s { font-family: var(--font-mono); font-size: 9.6px; color: var(--text-2); line-height: 1.38; }
 
+  @media (max-width: 640px) {
+    html, body {
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    .stage,
+    .stage[data-size="narrow"],
+    .stage[data-size="compact"],
+    .stage[data-vsize="short"] {
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      min-height: 0;
+      padding: 18px 0 20px;
+      gap: 16px;
+      justify-content: flex-start;
+      overflow-x: hidden;
+      overflow-y: visible;
+      --orb-slot: 112px;
+      --orb-bezel: 104px;
+      --orb-ring: 78px;
+      --orb-radius: 22px;
+      --in-w: 66px;
+      --in-h: 74px;
+      --in-gap: 9px;
+      --out-w: 146px;
+      --out-preview-h: 74px;
+      --out-gap: 10px;
+      --lane-h: auto;
+    }
+
+    .hero-copy {
+      max-width: 100%;
+      padding: 0 16px;
+    }
+
+    .hero-eyebrow,
+    .stage[data-vsize="short"] .hero-eyebrow {
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      padding: 4px 9px;
+      margin-bottom: 10px;
+      max-width: 100%;
+      line-height: 1.4;
+      white-space: normal;
+    }
+
+    .hero-copy h1,
+    .stage[data-size="compact"] .hero-copy h1,
+    .stage[data-vsize="short"] .hero-copy h1 {
+      font-size: clamp(1.5rem, 7vw, 2.05rem);
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+    }
+
+    .hero-sub,
+    .stage[data-vsize="short"] .hero-sub {
+      font-size: 12.5px;
+      line-height: 1.45;
+      margin-top: 8px;
+      max-width: 34ch;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    .pipeline-wrap {
+      width: 100%;
+      max-width: 100%;
+      overflow: hidden;
+    }
+
+    .pipeline {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+      gap: 14px;
+      width: 100%;
+      max-width: 100%;
+      overflow: hidden;
+    }
+
+    /* Switch center horizon line to a vertical spine for stacked flow */
+    .pipeline::before {
+      left: 50%;
+      right: auto;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      height: auto;
+      transform: translateX(-50%);
+      background: linear-gradient(
+        180deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.16) 12%,
+        rgba(255, 255, 255, 0.16) 88%,
+        transparent 100%
+      );
+    }
+
+    .zone {
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      padding: 6px 0;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .zone::before {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      align-self: center;
+      background: var(--bg);
+      padding: 1px 8px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      z-index: 2;
+    }
+    .zone-in::before  { content: "Inputs \2193"; }
+    .zone-out::before { content: "Outputs \2193"; }
+
+    .orb-slot {
+      flex-direction: column;
+      width: auto;
+      height: auto;
+      gap: 6px;
+    }
+    .orb-slot::after {
+      content: "BhashaGuru Engine";
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--text);
+      background: var(--bg);
+      padding: 2px 9px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .orb-bezel {
+      padding: 6px;
+    }
+    .orb-core {
+      border-radius: calc(var(--orb-radius) - 6px);
+    }
+    .orb-wave {
+      height: 20px;
+      gap: 3px;
+    }
+    .wave-bar { width: 3px; }
+    .wave-bar:nth-child(1) { height: 8px; }
+    .wave-bar:nth-child(2) { height: 18px; }
+    .wave-bar:nth-child(3) { height: 11px; }
+
+    .in-card {
+      padding: 8px 6px 7px;
+      border-radius: 9px;
+    }
+    .in-tag {
+      font-size: 8.5px;
+      padding: 2px 5px;
+    }
+
+    .out-card {
+      padding: 5px 5px 8px;
+      border-radius: 10px;
+    }
+    .out-preview {
+      margin-bottom: 6px;
+    }
+    .out-title {
+      font-size: 10.6px;
+    }
+
+    .zone-labels {
+      display: none;
+    }
+  }
+
+  @media (max-width: 420px) {
+    .stage,
+    .stage[data-size="narrow"],
+    .stage[data-size="compact"],
+    .stage[data-vsize="short"] {
+      padding: 16px 0 12px;
+      gap: 14px;
+      --orb-slot: 100px;
+      --orb-bezel: 94px;
+      --orb-ring: 70px;
+      --orb-radius: 20px;
+      --in-w: 60px;
+      --in-h: 68px;
+      --in-gap: 8px;
+      --out-w: 138px;
+      --out-preview-h: 70px;
+      --out-gap: 9px;
+    }
+  }
+
+  @media (hover: none) {
+    .tooltip { display: none !important; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .track, .orb-field, .orb-text-ring, .wave-bar { animation: none !important; }
   }
@@ -637,6 +854,38 @@ const tooltip = document.getElementById("tooltip");
 const ttTitle = document.getElementById("ttTitle");
 const ttSub = document.getElementById("ttSub");
 
+let _lastMobileFrameH = 0;
+
+function syncMobileFrameHeight() {
+  try {
+    const frame = window.frameElement;
+    if (!frame) return;
+    if (window.innerWidth <= 640) {
+      const measured = Math.ceil(stage.getBoundingClientRect().height);
+      const targetH = Math.max(480, measured);
+      if (Math.abs(targetH - _lastMobileFrameH) > 2) {
+        _lastMobileFrameH = targetH;
+        frame.style.setProperty("height", targetH + "px", "important");
+        frame.style.setProperty("min-height", targetH + "px", "important");
+        if (frame.parentElement) {
+          frame.parentElement.style.setProperty("height", "auto", "important");
+          frame.parentElement.style.setProperty("min-height", targetH + "px", "important");
+        }
+      }
+      frame.dataset.mobileSized = "1";
+    } else if (frame.dataset.mobileSized === "1") {
+      _lastMobileFrameH = 0;
+      frame.style.removeProperty("height");
+      frame.style.removeProperty("min-height");
+      if (frame.parentElement) {
+        frame.parentElement.style.removeProperty("height");
+        frame.parentElement.style.removeProperty("min-height");
+      }
+      frame.dataset.mobileSized = "0";
+    }
+  } catch (err) {}
+}
+
 function applyResponsiveSize(width, height) {
   let mode = "wide";
   if (width < 760) mode = "narrow";
@@ -645,6 +894,7 @@ function applyResponsiveSize(width, height) {
 
   const vmode = height < 410 ? "short" : "tall";
   if (stage.dataset.vsize !== vmode) stage.dataset.vsize = vmode;
+  syncMobileFrameHeight();
 }
 
 if (typeof ResizeObserver !== "undefined") {
@@ -652,6 +902,10 @@ if (typeof ResizeObserver !== "undefined") {
     .observe(document.documentElement);
 }
 window.addEventListener("resize", () => applyResponsiveSize(window.innerWidth, window.innerHeight));
+window.addEventListener("load", syncMobileFrameHeight);
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(syncMobileFrameHeight).catch(() => {});
+}
 applyResponsiveSize(window.innerWidth, window.innerHeight);
 
 function jumpToPage(pageId, matchLabel) {
@@ -751,7 +1005,7 @@ def render_hero_pipeline(
         .replace("__SPEED_OUT__", speed_out)
         .replace("__STAGE_CLASS__", stage_cls)
     )
-    components.html(html_out, height=height, scrolling=False)
+    components.html(html_out, height=height, scrolling=True)
 
 
 if __name__ == "__main__":

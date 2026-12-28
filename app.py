@@ -83,7 +83,7 @@ st.set_page_config(
     page_title="BhashaGuru",
     page_icon=":material/graphic_eq:",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 # ─── Minimal Obsidian-Slate Glass Design System ───────────────────────────────
@@ -871,6 +871,348 @@ st.markdown(
         border-radius: 5px;
         background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    /* ── Responsive Mobile Layout (<= 768px & <= 480px) ───────────────────── */
+    @media (max-width: 768px) {
+        html,
+        body,
+        .stApp,
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"],
+        [data-testid="stMainBlockContainer"],
+        section[data-testid="stMain"],
+        section.main {
+            overflow-x: clip !important;
+            max-width: 100vw !important;
+            box-sizing: border-box !important;
+        }
+
+        /* Compact main container side padding, bottom clearance & tighter vertical rhythm */
+        .block-container,
+        [data-testid="stMainBlockContainer"] {
+            padding: 0.65rem 0.95rem 5rem 0.95rem !important;
+            max-width: 100vw !important;
+            box-sizing: border-box !important;
+            overflow-x: clip !important;
+        }
+        [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] {
+            gap: 0.62rem !important;
+        }
+
+        /* Keep sidebar as a bounded drawer on mobile */
+        section[data-testid="stSidebar"][aria-expanded="true"] {
+            min-width: min(268px, 85vw) !important;
+            max-width: 85vw !important;
+            width: min(268px, 85vw) !important;
+            z-index: 1500 !important;
+        }
+        header[data-testid="stHeader"] {
+            height: 52px !important;
+            width: 54px !important;
+            max-width: 54px !important;
+        }
+        header[data-testid="stHeader"] [data-testid="stSidebarCollapsedControl"] button,
+        header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"],
+        [data-testid="collapsedControl"] button,
+        section[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button {
+            min-width: 44px !important;
+            min-height: 44px !important;
+        }
+
+        /* Overflow guards on containers, custom cards, pills & media */
+        div[data-testid="stVerticalBlockBorderWrapper"],
+        div[data-testid="stMetric"],
+        div[data-testid="stExpander"],
+        div[data-testid="stAlert"],
+        .bg-flow-strip,
+        .bg-empty-state,
+        .bg-chip-row,
+        .bg-chip,
+        .bg-side-ctx,
+        .bg-side-stats {
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+            overflow-x: clip !important;
+        }
+        audio,
+        [data-testid="stAudio"],
+        [data-testid="stAudio"] audio,
+        [data-testid="stAudioInput"] {
+            width: 100% !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+        }
+
+        /* Reduce heavy card padding for mobile */
+        div[data-testid="stVerticalBlockBorderWrapper"] {
+            padding: 0.9rem 0.92rem !important;
+            border-radius: 10px !important;
+        }
+        div[data-testid="stMetric"] {
+            padding: 0.78rem 0.9rem !important;
+        }
+        section[data-testid="stFileUploaderDropzone"] {
+            padding: 0.9rem 0.8rem !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+        }
+        .bg-empty-state {
+            min-height: 150px !important;
+            padding: 0.9rem 0.25rem !important;
+        }
+        .bg-empty-body { max-width: 100% !important; }
+        .bg-empty-meta {
+            max-width: 100% !important;
+            width: auto !important;
+            white-space: normal !important;
+            word-break: break-word !important;
+        }
+
+        /* Fluid heading & prose scaling */
+        section[data-testid="stMain"] h1 {
+            font-size: clamp(1.38rem, 5.2vw, 1.85rem) !important;
+            line-height: 1.18 !important;
+            word-break: break-word !important;
+        }
+        section[data-testid="stMain"] h2 {
+            font-size: clamp(1.18rem, 4.4vw, 1.45rem) !important;
+            line-height: 1.22 !important;
+        }
+        section[data-testid="stMain"] h3,
+        section[data-testid="stMain"] h4 {
+            font-size: clamp(1.02rem, 3.6vw, 1.2rem) !important;
+            line-height: 1.28 !important;
+        }
+        .bg-deck-title {
+            font-size: clamp(1.16rem, 4.6vw, 1.45rem) !important;
+            line-height: 1.22 !important;
+            word-break: break-word !important;
+        }
+        .bg-quote {
+            font-size: clamp(0.95rem, 3.8vw, 1.06rem) !important;
+            line-height: 1.56 !important;
+            word-break: break-word !important;
+        }
+        .bg-demo-pill {
+            margin-left: 0.35rem !important;
+            margin-top: 0.25rem !important;
+        }
+        .bg-lib-desc {
+            min-height: 0 !important;
+            -webkit-line-clamp: 3;
+        }
+
+        /* Stack multi-column card/form grids cleanly at full width */
+        section[data-testid="stMain"] [data-testid="stHorizontalBlock"] {
+            flex-wrap: wrap !important;
+            gap: 0.65rem !important;
+        }
+        section[data-testid="stMain"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+            min-width: 100% !important;
+            flex: 1 1 100% !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+        }
+
+        /* Workspace top bar: row 1 [Home][Voice & Language], row 2 meta text */
+        .st-key-ws_topbar {
+            padding-left: 0 !important;
+            padding-bottom: 0.55rem !important;
+            margin-bottom: 0.65rem !important;
+        }
+        .stApp:has(section[data-testid="stSidebar"][aria-expanded="false"]) .st-key-ws_topbar {
+            padding-left: 0 !important;
+        }
+        .st-key-ws_topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.st-key-ws_home_btn) {
+            order: 1 !important;
+            flex: 1 1 calc(50% - 0.35rem) !important;
+            min-width: 0 !important;
+            width: auto !important;
+            padding-left: 3.35rem !important;
+            box-sizing: border-box !important;
+        }
+        .st-key-ws_topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has([data-testid="stPopover"]) {
+            order: 2 !important;
+            flex: 1 1 calc(50% - 0.35rem) !important;
+            min-width: 0 !important;
+            width: auto !important;
+        }
+        .st-key-ws_topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.bg-topbar-meta) {
+            order: 3 !important;
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+            width: 100% !important;
+        }
+        .bg-topbar-meta {
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            font-size: 0.68rem !important;
+            line-height: 1.42 !important;
+        }
+
+        /* Keep 1-2-3 guided strip readable & wrapped cleanly */
+        .bg-flow-strip {
+            flex-wrap: wrap !important;
+            row-gap: 0.35rem !important;
+            column-gap: 0.45rem !important;
+            padding: 0.5rem 0.68rem !important;
+            margin: 0.45rem 0 0.8rem 0 !important;
+            font-size: 0.67rem !important;
+            line-height: 1.35 !important;
+        }
+        .bg-flow-item { white-space: normal !important; }
+
+        /* Quiet bottom stepper: dots on top, Prev/Next side-by-side */
+        .st-key-page_stepper {
+            margin-top: 1.4rem !important;
+            padding-top: 0.8rem !important;
+        }
+        .st-key-page_stepper [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.bg-step-dots) {
+            order: 1 !important;
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+            margin-bottom: 0.15rem !important;
+        }
+        .st-key-page_stepper [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has([class*="st-key-step_prev_"]) {
+            order: 2 !important;
+            flex: 1 1 calc(50% - 0.35rem) !important;
+            min-width: 0 !important;
+            width: auto !important;
+        }
+        .st-key-page_stepper [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has([class*="st-key-step_next_"]) {
+            order: 3 !important;
+            flex: 1 1 calc(50% - 0.35rem) !important;
+            min-width: 0 !important;
+            width: auto !important;
+        }
+        .st-key-page_stepper button p {
+            white-space: normal !important;
+            line-height: 1.2 !important;
+            font-size: 0.76rem !important;
+        }
+
+        /* Compact 2-up prompt chips in Vibe Studio */
+        section[data-testid="stMain"] .st-key-vibe_chips [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+            flex: 1 1 calc(50% - 0.35rem) !important;
+            min-width: min(140px, 100%) !important;
+            width: auto !important;
+        }
+
+        /* Horizontal touch-scroll tabs & wrapping pill strips */
+        div[data-baseweb="tab-list"] {
+            overflow-x: auto !important;
+            overflow-y: hidden !important;
+            -webkit-overflow-scrolling: touch !important;
+            scrollbar-width: none !important;
+            flex-wrap: nowrap !important;
+            max-width: 100% !important;
+            gap: 0.25rem !important;
+        }
+        div[data-baseweb="tab-list"]::-webkit-scrollbar { display: none; }
+        button[data-baseweb="tab"] {
+            flex: 0 0 auto !important;
+            white-space: nowrap !important;
+            min-height: 44px !important;
+            padding: 0.5rem 0.75rem !important;
+            font-size: 0.84rem !important;
+        }
+        div[data-baseweb="tab-panel"] { padding-top: 0.9rem !important; }
+        [data-testid="stButtonGroup"] {
+            flex-wrap: wrap !important;
+            max-width: 100% !important;
+            gap: 0.35rem !important;
+        }
+
+        /* Touch-friendly controls (44px min tap height) */
+        section[data-testid="stMain"] button[data-testid^="stBaseButton"],
+        section[data-testid="stMain"] button[kind="primary"],
+        section[data-testid="stMain"] button[kind="secondary"],
+        section[data-testid="stMain"] [data-testid="stPopover"] > div > button,
+        section[data-testid="stMain"] [data-testid="stDownloadButton"] button,
+        .st-key-nav_rail button,
+        .st-key-side_meta_btns button,
+        .st-key-side_next_wrap button,
+        button[data-testid^="stBaseButton-segmented_control"],
+        button[data-testid^="stBaseButton-pills"] {
+            min-height: 44px !important;
+            box-sizing: border-box !important;
+        }
+        [data-testid="stRadio"] > div {
+            flex-wrap: wrap !important;
+            gap: 0.45rem !important;
+        }
+        [data-testid="stRadio"] label {
+            min-height: 44px !important;
+            display: inline-flex !important;
+            align-items: center !important;
+        }
+
+        /* Prevent mobile browser auto-zoom on input focus */
+        textarea,
+        input[type="text"],
+        input[type="search"],
+        input[type="email"],
+        input[type="number"],
+        [data-testid="stTextInput"] input,
+        [data-testid="stTextArea"] textarea,
+        [data-testid="stSelectbox"] input {
+            font-size: 16px !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+        }
+        [data-testid="stSelectbox"] div[data-baseweb="select"] > div {
+            min-height: 44px !important;
+            font-size: 16px !important;
+        }
+
+        /* Mobile dialogs & charts */
+        div[data-testid="stDialog"] [role="dialog"] {
+            width: calc(100vw - 1.25rem) !important;
+            max-width: calc(100vw - 1.25rem) !important;
+            margin: 0.65rem auto !important;
+            padding: 1rem !important;
+            box-sizing: border-box !important;
+        }
+        .bg-chart-wrap {
+            gap: 0.25rem !important;
+            overflow-x: auto !important;
+            -webkit-overflow-scrolling: touch !important;
+        }
+        .bg-legend {
+            flex-wrap: wrap !important;
+            gap: 0.65rem !important;
+        }
+        .bg-split-row {
+            gap: 0.5rem !important;
+            flex-wrap: wrap !important;
+        }
+    }
+
+    @media (max-width: 480px) {
+        .block-container,
+        [data-testid="stMainBlockContainer"] {
+            padding: 0.55rem 0.85rem 5rem 0.85rem !important;
+        }
+        [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] {
+            gap: 0.52rem !important;
+        }
+        div[data-testid="stVerticalBlockBorderWrapper"] {
+            padding: 0.82rem 0.85rem !important;
+        }
+        .bg-bar-acc,
+        .bg-bar-bluff {
+            width: 6px !important;
+        }
+        .bg-bar-lbl {
+            font-size: 0.56rem !important;
+        }
+        section[data-testid="stMain"] .st-key-vibe_chips [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+        }
     }
     </style>
     """,
@@ -1880,6 +2222,268 @@ if page == "showcase":
             font-size: 0.63rem;
             color: #71717a;
             letter-spacing: 0.04em;
+        }
+
+        /* ── Showcase Responsive Mobile Layout ────────────────────────────── */
+        @media (max-width: 768px) {
+            html,
+            body,
+            .stApp,
+            [data-testid="stAppViewContainer"],
+            [data-testid="stMain"],
+            [data-testid="stMainBlockContainer"],
+            section[data-testid="stMain"],
+            section.main {
+                overflow-x: clip !important;
+                max-width: 100vw !important;
+                box-sizing: border-box !important;
+            }
+            .block-container,
+            [data-testid="stMainBlockContainer"] {
+                padding: 0 0 5rem 0 !important;
+                max-width: 100vw !important;
+                overflow-x: clip !important;
+                box-sizing: border-box !important;
+            }
+
+            /* Showcase top bar: 2 compact stacked rows (Row 1 Brand + Lang, Row 2 wrapped pill bar) */
+            .st-key-showcase_topbar,
+            .stApp:has(section[data-testid="stSidebar"][aria-expanded="false"]) .st-key-showcase_topbar,
+            .stApp:has(section[data-testid="stSidebar"][aria-expanded="true"]) .st-key-showcase_topbar {
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: stretch !important;
+                gap: 0.5rem !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-height: auto !important;
+                padding: 0.65rem 0.75rem !important;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
+            }
+            .st-key-showcase_topbar > div,
+            .st-key-sc_bar_row {
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                box-sizing: border-box !important;
+            }
+            .st-key-sc_bar_row [data-testid="stHorizontalBlock"]:has(.st-key-top_pill_dock) {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                gap: 0.5rem !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                box-sizing: border-box !important;
+            }
+
+            /* Row 1 left: Brand (cleared from >> sidebar toggle button) */
+            .st-key-sc_bar_row [data-testid="stHorizontalBlock"]:has(.st-key-top_pill_dock) > [data-testid="stColumn"]:first-child {
+                order: 1 !important;
+                flex: 1 1 auto !important;
+                width: auto !important;
+                min-width: 0 !important;
+                max-width: calc(100% - 92px) !important;
+                padding-left: 3.35rem !important;
+                min-height: 40px !important;
+                display: flex !important;
+                align-items: center !important;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
+            }
+
+            /* Row 1 right: Language selector button */
+            .st-key-sc_bar_row [data-testid="stHorizontalBlock"]:has(.st-key-top_pill_dock) > [data-testid="stColumn"]:has(.st-key-sc_lang_btn) {
+                order: 2 !important;
+                flex: 0 0 auto !important;
+                width: auto !important;
+                min-width: 0 !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+            }
+            .st-key-sc_lang_btn {
+                width: auto !important;
+                min-width: 0 !important;
+                max-width: none !important;
+                margin-left: auto !important;
+            }
+            section[data-testid="stMain"] .st-key-sc_lang_btn button,
+            section[data-testid="stMain"] .st-key-sc_lang_btn [data-testid="stPopover"] > div > button {
+                min-height: 38px !important;
+                height: auto !important;
+                padding: 0.35rem 0.62rem !important;
+                font-size: 0.72rem !important;
+            }
+
+            /* Row 2: Full-width rounded pill bar wrapping cleanly into 2 tidy rows at 360px */
+            .st-key-sc_bar_row [data-testid="stHorizontalBlock"]:has(.st-key-top_pill_dock) > [data-testid="stColumn"]:has(.st-key-top_pill_dock) {
+                order: 3 !important;
+                flex: 1 1 100% !important;
+                width: 100% !important;
+                min-width: 0 !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
+            }
+            .st-key-top_pill_dock {
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                margin: 0 !important;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
+            }
+            .st-key-top_pill_dock [data-testid="stHorizontalBlock"] {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                justify-content: center !important;
+                align-items: stretch !important;
+                gap: 0.35rem !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                padding: 0.4rem !important;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
+            }
+            section[data-testid="stMain"] .st-key-top_pill_dock [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+                flex: 0 1 auto !important;
+                width: auto !important;
+                min-width: 0 !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+            }
+            section[data-testid="stMain"] .st-key-top_pill_dock [data-testid="stElementContainer"],
+            section[data-testid="stMain"] .st-key-top_pill_dock [data-testid="stButton"] {
+                width: auto !important;
+                min-width: 0 !important;
+                max-width: 100% !important;
+            }
+            section[data-testid="stMain"] .st-key-top_pill_dock button,
+            section[data-testid="stMain"] .st-key-top_pill_dock button[data-testid^="stBaseButton"] {
+                width: auto !important;
+                min-width: 0 !important;
+                max-width: 100% !important;
+                min-height: 36px !important;
+                height: auto !important;
+                padding: 0.42rem 0.65rem !important;
+                white-space: nowrap !important;
+                box-sizing: border-box !important;
+            }
+            section[data-testid="stMain"] .st-key-top_pill_dock button p {
+                font-size: 0.78rem !important;
+                line-height: 1.2 !important;
+                white-space: nowrap !important;
+                margin: 0 !important;
+            }
+
+            /* Give stacked iframe generous height and strictly bound width on narrow viewports */
+            [data-testid="stCustomComponentV1"],
+            div[data-testid="stElementContainer"]:has(iframe) {
+                width: 100% !important;
+                max-width: 100% !important;
+                height: auto !important;
+                min-height: 440px !important;
+                overflow: hidden !important;
+                box-sizing: border-box !important;
+            }
+            iframe {
+                width: 100% !important;
+                max-width: 100% !important;
+                height: 460px !important;
+                min-height: 440px !important;
+                overflow: hidden !important;
+                box-sizing: border-box !important;
+            }
+
+            /* Mobile single hero composer: clean stacked full-width rows */
+            .st-key-hero_composer_shell {
+                padding: 0 0.85rem !important;
+                margin: 10px auto 0 auto !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+            }
+            .st-key-hero_composer_box {
+                padding: 0.85rem 0.88rem !important;
+                border-radius: 12px !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
+            }
+            .st-key-hero_composer_box [data-testid="stTextInput"] input {
+                font-size: 16px !important;
+                min-height: 44px !important;
+                padding: 0.55rem 0.8rem !important;
+            }
+            .st-key-hero_composer_box [data-testid="stHorizontalBlock"] {
+                flex-wrap: wrap !important;
+                gap: 0.5rem !important;
+            }
+            .st-key-hero_composer_box [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+                min-width: 100% !important;
+                flex: 1 1 100% !important;
+                width: 100% !important;
+                max-width: 100% !important;
+            }
+            .st-key-composer_attach_wrap button,
+            .st-key-composer_send_wrap button {
+                min-height: 44px !important;
+                height: auto !important;
+                width: 100% !important;
+            }
+            .st-key-hero_composer_box [data-testid="stSelectbox"] div[data-baseweb="select"] > div {
+                min-height: 44px !important;
+                font-size: 16px !important;
+            }
+            .bg-composer-hint {
+                white-space: normal !important;
+                word-break: break-word !important;
+                font-size: 0.7rem !important;
+                padding: 0.1rem 0.15rem !important;
+            }
+            .bg-composer-chip {
+                white-space: normal !important;
+                word-break: break-word !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+            }
+            .bg-composer-foot {
+                font-size: 0.62rem !important;
+                line-height: 1.45 !important;
+                padding: 0 0.25rem !important;
+            }
+        }
+
+        @media (max-width: 640px) {
+            [data-testid="stCustomComponentV1"],
+            div[data-testid="stElementContainer"]:has(iframe) {
+                height: auto !important;
+                min-height: 600px !important;
+            }
+            iframe {
+                height: 620px !important;
+                min-height: 600px !important;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .st-key-hero_composer_shell {
+                padding: 0 0.85rem !important;
+            }
+            .st-key-hero_composer_box {
+                padding: 0.8rem 0.82rem !important;
+            }
+            [data-testid="stCustomComponentV1"],
+            div[data-testid="stElementContainer"]:has(iframe) {
+                min-height: 610px !important;
+            }
+            iframe {
+                height: 630px !important;
+                min-height: 610px !important;
+            }
         }
         </style>
         """,
