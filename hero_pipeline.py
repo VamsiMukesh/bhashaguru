@@ -516,9 +516,16 @@ HERO_HTML = r"""<!DOCTYPE html>
     transition: opacity 0.12s ease;
   }
 
+  .in-card:focus-visible,
+  .out-card:focus-visible,
+  .orb-bezel:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
   .tooltip.show { opacity: 1; }
   .tooltip-t { font-size: 11.4px; font-weight: 600; color: var(--text); margin-bottom: 2px; }
-  .tooltip-s { font-family: var(--font-mono); font-size: 9.6px; color: var(--text-2); line-height: 1.38; }
+  .tooltip-s { font-family: var(--font-mono); font-size: 10px; color: var(--text-2); line-height: 1.38; }
 
   @media (max-width: 640px) {
     html, body {
@@ -753,7 +760,7 @@ HERO_HTML = r"""<!DOCTYPE html>
       </div>
 
       <div class="orb-slot">
-        <button class="orb-bezel" id="orbBtn" title="Sarvam AI Stack (open sidebar to inspect)" aria-label="Sarvam AI Engine">
+        <button class="orb-bezel" id="orbBtn" title="Sarvam AI Stack (open sidebar to inspect)" aria-label="Open Sarvam AI Stack details">
           <div class="orb-core">
             <div class="orb-field"></div>
             <div class="orb-vignette"></div>
@@ -787,7 +794,7 @@ HERO_HTML = r"""<!DOCTYPE html>
   </div>
 </div>
 
-<div class="tooltip" id="tooltip">
+<div class="tooltip" id="tooltip" role="tooltip">
   <div class="tooltip-t" id="ttTitle"></div>
   <div class="tooltip-s" id="ttSub"></div>
 </div>
@@ -892,7 +899,7 @@ function applyResponsiveSize(width, height) {
   else if (width < 1100) mode = "compact";
   if (stage.dataset.size !== mode) stage.dataset.size = mode;
 
-  const vmode = height < 410 ? "short" : "tall";
+  const vmode = height < 480 ? "short" : "tall";
   if (stage.dataset.vsize !== vmode) stage.dataset.vsize = vmode;
   syncMobileFrameHeight();
 }
@@ -935,47 +942,93 @@ function showTip(e, title, sub) {
   tooltip.classList.add("show");
 }
 
+function showTipAtEl(el, title, sub) {
+  const rect = el.getBoundingClientRect();
+  ttTitle.textContent = title;
+  ttSub.textContent = sub;
+  const x = Math.min(window.innerWidth - 130, Math.max(130, rect.left + rect.width / 2));
+  const y = Math.max(46, rect.top - 10);
+  tooltip.style.left = x + "px";
+  tooltip.style.top = y + "px";
+  tooltip.classList.add("show");
+}
+
 function hideTip() { tooltip.classList.remove("show"); }
 
-function buildInputCard(item) {
+function buildInputCard(item, isClone = false) {
   const el = document.createElement("button");
-  el.className = "in-card " + (item.status === "live" ? "is-live" : "is-next");
+  const isPlanned = item.status !== "live";
+  el.className = "in-card " + (isPlanned ? "is-next" : "is-live");
   el.type = "button";
-  el.setAttribute("aria-label", item.name);
-  el.innerHTML = `<svg viewBox="0 0 48 44">${item.icon}</svg><span class="in-tag">${item.tag}</span>`;
+  el.setAttribute("aria-label", `${item.name}${isPlanned ? " (Planned next)" : ""}`);
+  if (isClone) {
+    el.setAttribute("aria-hidden", "true");
+    el.setAttribute("tabindex", "-1");
+  } else if (isPlanned) {
+    el.setAttribute("aria-disabled", "true");
+  }
+  el.innerHTML = `<svg viewBox="0 0 48 44" aria-hidden="true">${item.icon}</svg><span class="in-tag">${item.tag}</span>`;
   const suffix = item.page ? " · Click to open" : " · Planned next";
-  el.addEventListener("mousemove", (e) => showTip(e, item.name, (item.status === "live" ? "LIVE · " : "PLANNED · ") + item.engine + suffix));
+  const tipSub = (isPlanned ? "PLANNED · " : "LIVE · ") + item.engine + suffix;
+  el.addEventListener("mousemove", (e) => showTip(e, item.name, tipSub));
   el.addEventListener("mouseleave", hideTip);
-  el.addEventListener("click", () => jumpToPage(item.page, item.pageLabel));
+  if (!isClone) {
+    el.addEventListener("focus", () => showTipAtEl(el, item.name, tipSub));
+    el.addEventListener("blur", hideTip);
+  }
+  el.addEventListener("click", () => {
+    if (!isPlanned) jumpToPage(item.page, item.pageLabel);
+  });
   return el;
 }
 
-function buildOutputCard(item) {
+function buildOutputCard(item, isClone = false) {
   const el = document.createElement("button");
-  el.className = "out-card " + (item.status === "live" ? "is-live" : "is-next");
+  const isPlanned = item.status !== "live";
+  el.className = "out-card " + (isPlanned ? "is-next" : "is-live");
   el.type = "button";
-  el.setAttribute("aria-label", item.title);
+  el.setAttribute("aria-label", `${item.title}${isPlanned ? " (Planned next)" : ""}`);
+  if (isClone) {
+    el.setAttribute("aria-hidden", "true");
+    el.setAttribute("tabindex", "-1");
+  } else if (isPlanned) {
+    el.setAttribute("aria-disabled", "true");
+  }
   el.innerHTML = `
-    <div class="out-preview">${item.preview}</div>
+    <div class="out-preview" aria-hidden="true">${item.preview}</div>
     <div class="out-foot">
       <span class="out-title">${item.title}</span>
-      <span class="out-dot ${item.status === "live" ? "dot-live" : "dot-next"}"></span>
+      <span class="out-dot ${isPlanned ? "dot-next" : "dot-live"}" aria-hidden="true"></span>
     </div>`;
   const suffix = item.page ? " · Click to open" : " · Planned next";
-  el.addEventListener("mousemove", (e) => showTip(e, item.title, (item.status === "live" ? "LIVE · " : "PLANNED · ") + item.engine + suffix));
+  const tipSub = (isPlanned ? "PLANNED · " : "LIVE · ") + item.engine + suffix;
+  el.addEventListener("mousemove", (e) => showTip(e, item.title, tipSub));
   el.addEventListener("mouseleave", hideTip);
-  el.addEventListener("click", () => jumpToPage(item.page, item.pageLabel));
+  if (!isClone) {
+    el.addEventListener("focus", () => showTipAtEl(el, item.title, tipSub));
+    el.addEventListener("blur", hideTip);
+  }
+  el.addEventListener("click", () => {
+    if (!isPlanned) jumpToPage(item.page, item.pageLabel);
+  });
   return el;
 }
 
-[...INPUTS, ...INPUTS].forEach((item) => trackIn.appendChild(buildInputCard(item)));
-[...OUTPUTS, ...OUTPUTS].forEach((item) => trackOut.appendChild(buildOutputCard(item)));
+INPUTS.forEach((item) => trackIn.appendChild(buildInputCard(item, false)));
+INPUTS.forEach((item) => trackIn.appendChild(buildInputCard(item, true)));
+OUTPUTS.forEach((item) => trackOut.appendChild(buildOutputCard(item, false)));
+OUTPUTS.forEach((item) => trackOut.appendChild(buildOutputCard(item, true)));
 
 document.getElementById("orbBtn").addEventListener("click", () => {
   try {
     const btns = Array.from(window.parent.document.querySelectorAll('section[data-testid="stSidebar"] button'));
     const target = btns.find((b) => (b.textContent || "").trim().toLowerCase() === "stack");
-    if (target) { target.click(); }
+    if (target) { target.click(); return; }
+  } catch (err) {}
+  try {
+    const url = new URL(window.top.location.href);
+    url.searchParams.set("open", "stack");
+    window.top.location.href = url.toString();
   } catch (err) {}
 });
 </script>

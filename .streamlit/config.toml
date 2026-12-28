@@ -12,3 +12,9 @@ backgroundColor = "#111318"
 secondaryBackgroundColor = "#181B22"
 textColor = "#F4F5F7"
 borderColor = "#2B2F39"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+maxUploadSize = 25

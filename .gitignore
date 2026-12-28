@@ -1,5 +1,23 @@
-
+# Secrets & local environment
 .env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Local app data & generated audio
 bhashaguru_data/
 *.wav
+standalone_landing.html
+
+# Python & virtualenvs
 __pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# OS & editor temp files
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

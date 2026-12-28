@@ -2,19 +2,30 @@ import io
 import json
 import os
 import re
+import tempfile
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
 from dotenv import load_dotenv
 from sarvamai import SarvamAI
 from sarvamai.play import save
+from starter_packs import STARTER_PACKS
 
 load_dotenv()
 
 DATA_DIR = Path("bhashaguru_data")
 DATA_DIR.mkdir(exist_ok=True)
 PROGRESS_FILE = DATA_DIR / "progress.json"
+
+MAX_PDF_DOWNLOAD_BYTES = 25 * 1024 * 1024  # 25 MB safety cap
+MAX_MD_EXTRACT_BYTES = 10 * 1024 * 1024    # 10 MB decompressed Markdown cap
+MAX_PERSISTED_NOTES_CHARS = 80_000
+DOC_AI_POLL_TIMEOUT_SEC = 180
+DOC_AI_POLL_INTERVAL_SEC = 3
+
+_CLIENT_CACHE: dict[str, SarvamAI] = {}
 
 # 11 full-stack languages (Sarvam-105B + Bulbul v4 Flash + Saaras v4 + Document AI)
 TUTOR_LANGUAGES = {
@@ -118,8 +129,6 @@ def get_lang_info(language_key: str) -> dict:
     return TUTOR_LANGUAGES.get(language_key, TUTOR_LANGUAGES["Telugu+English"])
 
 
-from starter_packs import STARTER_PACKS
-
 PERSONAS = {
     "Tea-Stall Buddy": {
         "icon": "☕",
@@ -162,14 +171,68 @@ DIFFICULTIES = {
 }
 
 
+def _resolve_api_key() -> str:
+    """Reads SARVAM_API_KEY from environment (.env / host) with Streamlit secrets fallback."""
+    api_key = os.environ.get("SARVAM_API_KEY", "").strip()
+    if not api_key:
+        try:
+            import streamlit as st
+
+            secret_val = st.secrets.get("SARVAM_API_KEY", "")
+            if secret_val:
+                api_key = str(secret_val).strip()
+        except Exception:
+            pass
+    if not api_key:
+        raise RuntimeError(
+            "SARVAM_API_KEY is not configured. Add it to your .env file locally "
+            "or to Streamlit Cloud Secrets (.streamlit/secrets.toml)."
+        )
+    return api_key
+
+
 def get_client() -> SarvamAI:
-    api_key = os.environ["SARVAM_API_KEY"].strip()
-    return SarvamAI(api_subscription_key=api_key, timeout=60.0)
+    api_key = _resolve_api_key()
+    cached = _CLIENT_CACHE.get(api_key)
+    if cached is not None:
+        return cached
+    client = SarvamAI(api_subscription_key=api_key, timeout=60.0)
+    if len(_CLIENT_CACHE) >= 4:
+        _CLIENT_CACHE.clear()
+    _CLIENT_CACHE[api_key] = client
+    return client
 
 
 def _is_transient(exc: Exception) -> bool:
+    status_code = getattr(exc, "status_code", None)
+    if isinstance(status_code, int):
+        if status_code in (429, 500, 502, 503, 504):
+            return True
+        if 400 <= status_code < 500:
+            return False
     msg = str(exc).lower()
-    markers = ("10054", "connect", "timeout", "temporarily", "reset", "eof", "502", "503", "504")
+    non_transient = ("401", "403", "unauthorized", "forbidden", "invalid api key", "missing api key", "not configured")
+    if any(m in msg for m in non_transient):
+        return False
+    markers = (
+        "10054",
+        "connection reset",
+        "connection aborted",
+        "connection error",
+        "connect timeout",
+        "read timeout",
+        "timed out",
+        "timeout",
+        "temporarily unavailable",
+        "unexpected eof",
+        "rate limit",
+        "too many requests",
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+    )
     return any(m in msg for m in markers)
 
 
@@ -180,7 +243,7 @@ def _retry(fn, attempts: int = 3, base_delay: float = 1.5):
         except Exception as exc:
             if i == attempts - 1 or not _is_transient(exc):
                 raise
-            time.sleep(base_delay * (i + 1))
+            time.sleep(min(8.0, base_delay * (i + 1)))
 
 
 def _chat(system_prompt: str, user_prompt: str, temperature: float = 0.6, max_tokens: int = 500) -> str:
@@ -196,7 +259,10 @@ def _chat(system_prompt: str, user_prompt: str, temperature: float = 0.6, max_to
             max_tokens=max_tokens,
             reasoning_effort=None,
         )
-        return (response.choices[0].message.content or "").strip()
+        choices = getattr(response, "choices", None) or []
+        if not choices or getattr(choices[0], "message", None) is None:
+            raise RuntimeError("Sarvam-105B returned an empty response. Please try again.")
+        return (choices[0].message.content or "").strip()
 
     return _retry(_call)
 
@@ -226,22 +292,52 @@ def parse_pdf_to_markdown(pdf_path: str, language: str = "en-IN") -> str:
             output_format="md",
         )
 
-    while True:
-        st = client.doc_ai.get_status(job_id=job.job_id)
+    deadline = time.monotonic() + DOC_AI_POLL_TIMEOUT_SEC
+    st = None
+    while time.monotonic() < deadline:
+        st = _retry(lambda: client.doc_ai.get_status(job_id=job.job_id), attempts=2, base_delay=1.0)
         if st.status in terminal:
             break
-        time.sleep(3)
+        time.sleep(DOC_AI_POLL_INTERVAL_SEC)
+    else:
+        raise TimeoutError(
+            "Document AI Parse took too long (>3 minutes). Try a smaller PDF (under 20 pages)."
+        )
 
-    if st.status not in ("completed", "partially_completed"):
-        raise RuntimeError(f"Document AI Parse failed with status: {st.status}")
+    if st is None or st.status not in ("completed", "partially_completed"):
+        status_val = getattr(st, "status", "unknown")
+        raise RuntimeError(f"Document AI Parse failed with status: {status_val}")
 
-    dl = client.doc_ai.get_download_url(job_id=job.job_id)
-    with urllib.request.urlopen(dl.url) as resp:
-        data = resp.read()
+    dl = _retry(lambda: client.doc_ai.get_download_url(job_id=job.job_id), attempts=2, base_delay=1.0)
+    parsed_url = urllib.parse.urlparse(getattr(dl, "url", "") or "")
+    if parsed_url.scheme != "https" or not parsed_url.netloc:
+        raise RuntimeError("Document AI returned an invalid download URL.")
+
+    def _download() -> bytes:
+        with urllib.request.urlopen(dl.url, timeout=60) as resp:
+            chunks = []
+            total = 0
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_PDF_DOWNLOAD_BYTES:
+                    raise RuntimeError("Parsed PDF output exceeded the 25 MB safety limit.")
+                chunks.append(chunk)
+            return b"".join(chunks)
+
+    data = _retry(_download, attempts=2, base_delay=1.5)
 
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        md_name = next(n for n in z.namelist() if n.endswith(".md"))
-        return z.read(md_name).decode("utf-8")
+        md_name = next((n for n in z.namelist() if n.endswith(".md")), None)
+        if not md_name:
+            raise RuntimeError("Document AI output archive did not contain a Markdown file.")
+        info = z.getinfo(md_name)
+        if info.file_size > MAX_MD_EXTRACT_BYTES:
+            raise RuntimeError("Extracted Markdown exceeded the 10 MB safety limit.")
+        with z.open(info, "r") as mf:
+            return mf.read(MAX_MD_EXTRACT_BYTES + 1).decode("utf-8", errors="replace")
 
 
 def generate_study_kit(topic: str, notes_context: str, language: str = "Telugu+English") -> dict:
@@ -257,19 +353,36 @@ def generate_study_kit(topic: str, notes_context: str, language: str = "Telugu+E
     raw = _chat(system_prompt, user_prompt, temperature=0.5, max_tokens=700)
 
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.IGNORECASE)
+    json_match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+    candidate = json_match.group(0) if json_match else cleaned
     try:
-        parsed = json.loads(cleaned)
+        parsed = json.loads(candidate)
+        if not isinstance(parsed, dict):
+            raise ValueError("Expected JSON object")
+        raw_takeaways = parsed.get("takeaways", [])
+        if isinstance(raw_takeaways, list):
+            takeaways = [str(t).strip() for t in raw_takeaways if str(t).strip()][:5]
+        elif isinstance(raw_takeaways, str) and raw_takeaways.strip():
+            takeaways = [raw_takeaways.strip()]
+        else:
+            takeaways = []
+        raw_terms = parsed.get("keyterms", [])
+        keyterms = (
+            [str(k).strip() for k in raw_terms if str(k).strip()][:12]
+            if isinstance(raw_terms, list)
+            else []
+        )
         return {
-            "takeaways": list(parsed.get("takeaways", []))[:5],
-            "analogy": str(parsed.get("analogy", "")).strip(),
-            "tldr_script": str(parsed.get("tldr_script", "")).strip(),
-            "keyterms": [str(k).strip() for k in parsed.get("keyterms", []) if str(k).strip()][:12],
+            "takeaways": takeaways,
+            "analogy": str(parsed.get("analogy", "") or "").strip(),
+            "tldr_script": str(parsed.get("tldr_script", "") or "").strip(),
+            "keyterms": keyterms,
         }
     except Exception:
         return {
             "takeaways": [line.strip("-• ").strip() for line in raw.splitlines() if line.strip()][:4],
             "analogy": "",
-            "tldr_script": raw[:450],
+            "tldr_script": raw[:450].strip(),
             "keyterms": [k.strip() for k in extract_quick_keyterms(notes_context).split(",") if k.strip()],
         }
 
@@ -293,7 +406,8 @@ def transcribe_voice(audio_path: str, mode: str = "codemix", keyterms: list[str]
                     resp = client.speech_to_text.transcribe(**kwargs)
                 else:
                     raise
-        return resp.transcript.strip(), getattr(resp, "language_code", None)
+        transcript = (getattr(resp, "transcript", None) or "").strip()
+        return transcript, getattr(resp, "language_code", None)
 
     return _retry(_call)
 
@@ -409,7 +523,11 @@ def evaluate_with_prism(question: str, learner_answer: str, notes_context: str =
         )
 
     resp = _retry(_call)
-    ans = resp.answers
+    ans = getattr(resp, "answers", None) or {}
+    missing = [k for k in ("accuracy", "clarity", "bluffing", "verdict") if k not in ans]
+    if missing:
+        raise RuntimeError(f"Sarvam Prism returned an incomplete evaluation (missing: {', '.join(missing)}).")
+
     acc = ans["accuracy"]
     clr = ans["clarity"]
     blf = ans["bluffing"]
@@ -418,16 +536,18 @@ def evaluate_with_prism(question: str, learner_answer: str, notes_context: str =
     clr_legend = getattr(clr, "legend", {}) or {}
     vrd_probs = getattr(vrd, "probabilities", {}) or {}
 
-    acc_score = round(float(acc.score), 2)
-    clr_score = round(float(clr.score), 2)
+    acc_score = round(max(0.0, min(3.0, float(getattr(acc, "score", 0.0) or 0.0))), 2)
+    clr_score = round(max(0.0, min(3.0, float(getattr(clr, "score", 0.0) or 0.0))), 2)
+    bluff_prob = round(max(0.0, min(1.0, float(getattr(blf, "noul", 0.0) or 0.0))), 2)
+    verdict_choice = str(getattr(vrd, "choice", "missed") or "missed")
     return {
         "accuracy_score": acc_score,
-        "accuracy_label": acc_legend.get(str(round(acc_score)), ""),
+        "accuracy_label": str(acc_legend.get(str(round(acc_score)), "") or ""),
         "clarity_score": clr_score,
-        "clarity_label": clr_legend.get(str(round(clr_score)), ""),
-        "bluff_prob": round(float(blf.noul), 2),
-        "verdict": vrd.choice,
-        "verdict_prob": round(float(vrd_probs.get(vrd.choice, 0.0)), 2),
+        "clarity_label": str(clr_legend.get(str(round(clr_score)), "") or ""),
+        "bluff_prob": bluff_prob,
+        "verdict": verdict_choice,
+        "verdict_prob": round(max(0.0, min(1.0, float(vrd_probs.get(verdict_choice, 0.0) or 0.0))), 2),
     }
 
 
@@ -467,6 +587,36 @@ def react_as_character(
     return _chat(system_prompt, user_prompt, temperature=0.7, max_tokens=260)
 
 
+def speak_reply_bytes(
+    text: str,
+    language_code: str = "te-IN",
+    speaker: str | None = None,
+    pace: float = 1.0,
+    temperature: float = 0.6,
+) -> bytes:
+    """Converts text to WAV bytes via Bulbul v4 Flash (11 languages) using an isolated temp file."""
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+            tmp_path = tf.name
+        saved_path = speak_reply(
+            text=text,
+            filename=tmp_path,
+            language_code=language_code,
+            speaker=speaker,
+            pace=pace,
+            temperature=temperature,
+            _raw_path=True,
+        )
+        return Path(saved_path).read_bytes()
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
 def speak_reply(
     text: str,
     filename: str = "reply.wav",
@@ -474,9 +624,10 @@ def speak_reply(
     speaker: str | None = None,
     pace: float = 1.0,
     temperature: float = 0.6,
+    _raw_path: bool = False,
 ) -> str:
-    """Converts text to WAV via Bulbul v4 Flash (11 languages) inside bhashaguru_data/."""
-    out_path = str(DATA_DIR / os.path.basename(filename))
+    """Converts text to WAV via Bulbul v4 Flash (11 languages)."""
+    out_path = filename if _raw_path else str(DATA_DIR / os.path.basename(filename))
 
     def _call():
         client = get_client()
@@ -509,17 +660,40 @@ def speak_reply(
 def load_progress() -> dict:
     if PROGRESS_FILE.exists():
         try:
-            return json.loads(PROGRESS_FILE.read_text(encoding="utf-8"))
+            loaded = json.loads(PROGRESS_FILE.read_text(encoding="utf-8"))
+            return loaded if isinstance(loaded, dict) else {}
         except Exception:
             return {}
     return {}
 
 
-def save_progress(state: dict) -> None:
+def save_progress(state: dict) -> bool:
+    tmp_path = None
     try:
-        PROGRESS_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        DATA_DIR.mkdir(exist_ok=True)
+        payload = dict(state)
+        if isinstance(payload.get("notes"), str) and len(payload["notes"]) > MAX_PERSISTED_NOTES_CHARS:
+            payload["notes"] = payload["notes"][:MAX_PERSISTED_NOTES_CHARS]
+        encoded = json.dumps(payload, ensure_ascii=False, indent=2)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=DATA_DIR,
+            prefix=".progress_",
+            suffix=".tmp",
+            delete=False,
+        ) as tf:
+            tf.write(encoded)
+            tmp_path = tf.name
+        os.replace(tmp_path, PROGRESS_FILE)
+        return True
     except Exception:
-        pass
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        return False
 
 
 def build_markdown_export(topic: str, study_kit: dict | None, weak_spots: list[dict], xp: int, rounds: int) -> str:

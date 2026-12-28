@@ -1,9 +1,10 @@
 import html
 import os
+import tempfile
+import uuid
 from pathlib import Path
 import streamlit as st
 from bhashaguru_core import (
-    DATA_DIR,
     INPUT_LANGUAGES,
     PERSONAS,
     STARTER_PACKS,
@@ -20,7 +21,7 @@ from bhashaguru_core import (
     parse_pdf_to_markdown,
     react_as_character,
     save_progress,
-    speak_reply,
+    speak_reply_bytes,
     transcribe_voice,
 )
 from starter_packs import get_categories
@@ -282,7 +283,7 @@ st.markdown(
     .bg-brand-title { font-size: 0.94rem; font-weight: 600; letter-spacing: -0.025em; color: #f7f7f9; }
     .bg-brand-tag {
         font-family: "IBM Plex Mono", "Cascadia Mono", monospace;
-        font-size: 0.56rem;
+        font-size: 0.625rem;
         font-weight: 500;
         letter-spacing: 0.08em;
         text-transform: uppercase;
@@ -452,7 +453,7 @@ st.markdown(
     .bg-xp-sub { font-family: "IBM Plex Mono", "Cascadia Mono", monospace; font-size: 0.56rem; color: #c4c8d4; margin-bottom: 0.36rem; display: flex; justify-content: space-between; }
     .bg-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.26rem; margin-bottom: 0.34rem; }
     .bg-stat-cell { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 5px; padding: 0.22rem 0.36rem; }
-    .bg-stat-k { font-family: "IBM Plex Mono", "Cascadia Mono", monospace; font-size: 0.5rem; letter-spacing: 0.05em; text-transform: uppercase; color: #9ba1b0; }
+    .bg-stat-k { font-family: "IBM Plex Mono", "Cascadia Mono", monospace; font-size: 0.6rem; letter-spacing: 0.05em; text-transform: uppercase; color: #9ba1b0; }
     .bg-stat-v { font-family: "IBM Plex Mono", "Cascadia Mono", monospace; font-size: 0.7rem; font-weight: 600; color: #f4f5f7; }
     .bg-foot-meta { display: flex; justify-content: space-between; align-items: center; padding-top: 0.3rem; border-top: 1px solid rgba(255, 255, 255, 0.11); font-family: "IBM Plex Mono", "Cascadia Mono", monospace; font-size: 0.58rem; color: #c4c8d4; }
     .bg-saved-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--live); margin-right: 0.25rem; vertical-align: middle; }
@@ -510,7 +511,7 @@ st.markdown(
         font-family: "IBM Plex Mono", "Cascadia Mono", monospace;
         font-size: 0.69rem;
     }
-    .bg-flow-item { display: inline-flex; align-items: center; gap: 0.36rem; color: #71717a; }
+    .bg-flow-item { display: inline-flex; align-items: center; gap: 0.36rem; color: #8f96a6; }
     .bg-flow-item.active { color: #f7f7f9; font-weight: 500; }
     .bg-flow-item.done { color: #a7f3d0; }
     .bg-flow-num {
@@ -758,6 +759,12 @@ st.markdown(
         color: #f4f5f7 !important;
     }
     textarea:focus, input[type="text"]:focus { border-color: var(--glass-border-strong) !important; }
+    button:focus-visible,
+    [data-baseweb="tab"]:focus-visible,
+    [role="button"]:focus-visible {
+        outline: 2px solid var(--accent) !important;
+        outline-offset: 2px !important;
+    }
     section[data-testid="stFileUploaderDropzone"] {
         padding: 1.1rem 1rem !important;
         border-radius: 9px !important;
@@ -1030,8 +1037,10 @@ st.markdown(
             flex: 1 1 calc(50% - 0.35rem) !important;
             min-width: 0 !important;
             width: auto !important;
-            padding-left: 3.35rem !important;
             box-sizing: border-box !important;
+        }
+        .stApp:has(section[data-testid="stSidebar"][aria-expanded="false"]) .st-key-ws_topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has(.st-key-ws_home_btn) {
+            padding-left: 3.35rem !important;
         }
         .st-key-ws_topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:has([data-testid="stPopover"]) {
             order: 2 !important;
@@ -1220,8 +1229,33 @@ st.markdown(
 )
 
 # ─── State initialization + local persistence ─────────────────────────────────
+def _safe_int(value, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_list(value) -> list:
+    return list(value) if isinstance(value, list) else []
+
+
+def _ensure_card_ids(cards: list) -> list:
+    out = []
+    for c in cards:
+        if not isinstance(c, dict):
+            continue
+        item = dict(c)
+        if not item.get("id"):
+            item["id"] = uuid.uuid4().hex[:10]
+        out.append(item)
+    return out
+
+
 if "booted" not in st.session_state:
     saved = load_progress()
+    if not isinstance(saved, dict):
+        saved = {}
     default_topic = "Python Decorators & Closures"
     saved_lang = saved.get("language", "Telugu+English")
     if saved_lang not in TUTOR_LANGUAGES:
@@ -1229,22 +1263,37 @@ if "booted" not in st.session_state:
     saved_doc_lang = saved.get("doc_lang", TUTOR_LANGUAGES[saved_lang]["code"])
     if saved_doc_lang not in INPUT_LANGUAGES:
         saved_doc_lang = "en-IN"
+    saved_stt_mode = saved.get("stt_mode", "codemix")
+    if saved_stt_mode not in ("codemix", "translate"):
+        saved_stt_mode = "codemix"
+    saved_topic = saved.get("topic_name")
+    if not isinstance(saved_topic, str) or not saved_topic.strip():
+        saved_topic = default_topic
+    saved_notes = saved.get("notes")
+    if not isinstance(saved_notes, str):
+        saved_notes = STARTER_PACKS[default_topic]["notes"]
+    saved_keyterms = saved.get("keyterms_str")
+    if not isinstance(saved_keyterms, str):
+        saved_keyterms = STARTER_PACKS[default_topic]["keyterms"]
+    saved_kit = saved.get("study_kit")
+    if saved_kit is not None and not isinstance(saved_kit, dict):
+        saved_kit = None
 
-    st.session_state.xp = int(saved.get("xp", 0))
-    st.session_state.streak = int(saved.get("streak", 0))
-    st.session_state.hearts = int(saved.get("hearts", 3))
-    st.session_state.rounds = int(saved.get("rounds", 0))
-    st.session_state.weak_spots = saved.get("weak_spots", [])
-    st.session_state.topic_name = saved.get("topic_name", default_topic)
-    st.session_state.notes = saved.get("notes", STARTER_PACKS[default_topic]["notes"])
-    st.session_state.keyterms_str = saved.get("keyterms_str", STARTER_PACKS[default_topic]["keyterms"])
-    st.session_state.study_kit = saved.get("study_kit", None)
+    st.session_state.xp = max(0, _safe_int(saved.get("xp", 0), 0))
+    st.session_state.streak = max(0, _safe_int(saved.get("streak", 0), 0))
+    st.session_state.hearts = max(0, min(3, _safe_int(saved.get("hearts", 3), 3)))
+    st.session_state.rounds = max(0, _safe_int(saved.get("rounds", 0), 0))
+    st.session_state.weak_spots = _ensure_card_ids(_safe_list(saved.get("weak_spots", [])))
+    st.session_state.topic_name = saved_topic
+    st.session_state.notes = saved_notes
+    st.session_state.keyterms_str = saved_keyterms
+    st.session_state.study_kit = saved_kit
     st.session_state.language = saved_lang
     st.session_state.doc_lang = saved_doc_lang
-    st.session_state.stt_mode = saved.get("stt_mode", "codemix")
-    st.session_state.chintu_log = saved.get("chintu_log", [])
-    st.session_state.viva_log = saved.get("viva_log", [])
-    st.session_state.vibe_log = saved.get("vibe_log", [])
+    st.session_state.stt_mode = saved_stt_mode
+    st.session_state.chintu_log = _safe_list(saved.get("chintu_log", []))
+    st.session_state.viva_log = _safe_list(saved.get("viva_log", []))
+    st.session_state.vibe_log = _safe_list(saved.get("vibe_log", []))
     st.session_state.booted = True
 
 ephemeral_defaults = {
@@ -1255,6 +1304,15 @@ ephemeral_defaults = {
     "pace": 1.0,
     "voice_temp": 0.6,
     "speaker_id": "",
+    "last_save_ok": True,
+    "pending_warning": "",
+    "pending_toast": "",
+    "pending_balloons": False,
+    "pending_open_dialog": "",
+    "tldr_audio": None,
+    "chintu_q_audio": None,
+    "viva_q_audio": None,
+    "hub_upload_nonce": 0,
     "composer_mode": "Audio Cheat-Sheet",
     "composer_title": "",
     "composer_detected": "",
@@ -1287,11 +1345,36 @@ if "nav" in st.query_params:
     if target_nav in FLOW_ORDER:
         st.session_state.nav_id = target_nav
     st.query_params.clear()
+elif st.query_params.get("open") == "stack":
+    st.session_state.pending_open_dialog = "stack"
+    st.query_params.clear()
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
+def queue_warning(msg: str):
+    st.session_state.pending_warning = msg
+
+
+def queue_toast(msg: str):
+    st.session_state.pending_toast = msg
+
+
+def flush_notices():
+    if st.session_state.pending_balloons:
+        st.session_state.pending_balloons = False
+        st.balloons()
+    if st.session_state.pending_toast:
+        msg = st.session_state.pending_toast
+        st.session_state.pending_toast = ""
+        st.toast(msg)
+    if st.session_state.pending_warning:
+        msg = st.session_state.pending_warning
+        st.session_state.pending_warning = ""
+        st.warning(msg)
+
+
 def persist():
-    save_progress(
+    st.session_state.last_save_ok = save_progress(
         {
             "xp": st.session_state.xp,
             "streak": st.session_state.streak,
@@ -1305,9 +1388,9 @@ def persist():
             "language": st.session_state.language,
             "doc_lang": st.session_state.doc_lang,
             "stt_mode": st.session_state.stt_mode,
-            "chintu_log": st.session_state.chintu_log[-25:],
-            "viva_log": st.session_state.viva_log[-25:],
-            "vibe_log": st.session_state.vibe_log[-15:],
+            "chintu_log": st.session_state.chintu_log[:25],
+            "viva_log": st.session_state.viva_log[:25],
+            "vibe_log": st.session_state.vibe_log[:15],
         }
     )
 
@@ -1321,6 +1404,9 @@ def reset_progress():
     st.session_state.chintu_log = []
     st.session_state.viva_log = []
     st.session_state.vibe_log = []
+    st.session_state.chintu_last = None
+    st.session_state.viva_last = None
+    st.session_state.vibe_last = None
     persist()
 
 
@@ -1457,30 +1543,42 @@ def go_to(page_id: str):
     st.session_state.nav_id = page_id
 
 
-def play_wav(path_str: str | None):
-    if path_str and os.path.exists(path_str):
-        st.audio(Path(path_str).read_bytes(), format="audio/wav")
+def play_wav(audio_data: bytes | str | None):
+    if isinstance(audio_data, (bytes, bytearray)) and len(audio_data) > 0:
+        st.audio(bytes(audio_data), format="audio/wav")
+    elif isinstance(audio_data, str) and audio_data and os.path.exists(audio_data):
+        st.audio(Path(audio_data).read_bytes(), format="audio/wav")
 
 
 def get_keyterms() -> list[str]:
     return [x.strip() for x in st.session_state.keyterms_str.split(",") if x.strip()]
 
 
-def transcribe_widget(audio_widget, prefix: str) -> tuple[str, str]:
-    wav_path = str(DATA_DIR / f"_in_{prefix}.wav")
-    with open(wav_path, "wb") as f:
-        f.write(audio_widget.getvalue())
-    transcript, detected = transcribe_voice(wav_path, mode=st.session_state.stt_mode, keyterms=get_keyterms())
-    return transcript, (detected or "auto")
+def transcribe_widget(audio_widget, prefix: str = "mic") -> tuple[str, str]:
+    raw_bytes = audio_widget.getvalue() if audio_widget is not None else b""
+    if not raw_bytes:
+        raise ValueError("Recording appears empty. Check microphone permissions and try again.")
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".wav", prefix=f"bg_{prefix}_", delete=False) as tf:
+            tf.write(raw_bytes)
+            tmp_path = tf.name
+        transcript, detected = transcribe_voice(tmp_path, mode=st.session_state.stt_mode, keyterms=get_keyterms())
+        return transcript.strip(), (detected or "auto")
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
-def synthesize(text: str, filename: str) -> str | None:
+def synthesize(text: str, _filename: str = "reply.wav") -> bytes | None:
     if not st.session_state.enable_audio or not text.strip():
         return None
     tts_lang = get_lang_info(st.session_state.language)["code"]
-    return speak_reply(
+    return speak_reply_bytes(
         text=text,
-        filename=filename,
         language_code=tts_lang,
         speaker=st.session_state.speaker_id.strip() or None,
         pace=st.session_state.pace,
@@ -1492,6 +1590,7 @@ def add_weak_spot(source: str, question: str, your_answer: str, feedback: str, e
     st.session_state.weak_spots.insert(
         0,
         {
+            "id": uuid.uuid4().hex[:10],
             "source": source,
             "question": question,
             "your_answer": your_answer,
@@ -1526,10 +1625,13 @@ def apply_topic(name: str, notes: str, keyterms: str):
     st.session_state.notes = notes
     st.session_state.keyterms_str = keyterms or extract_quick_keyterms(notes)
     st.session_state.study_kit = None
+    st.session_state.tldr_audio = None
     st.session_state.chintu_prompt = ""
+    st.session_state.chintu_q_audio = None
     st.session_state.chintu_hint = ""
     st.session_state.chintu_last = None
     st.session_state.viva_prompt = ""
+    st.session_state.viva_q_audio = None
     st.session_state.viva_hint = ""
     st.session_state.viva_last = None
     persist()
@@ -1545,25 +1647,47 @@ def match_starter_pack(text: str) -> str | None:
     return None
 
 
+MAX_PDF_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_TEXT_UPLOAD_BYTES = 2 * 1024 * 1024
+
+
 def extract_uploaded_doc(uploaded_file) -> tuple[str, str]:
-    ext = Path(uploaded_file.name).suffix.lower()
-    clean_title = Path(uploaded_file.name).stem.replace("_", " ").replace("-", " ").strip().title()
+    safe_name = Path(uploaded_file.name).name
+    ext = Path(safe_name).suffix.lower()
+    clean_title = Path(safe_name).stem.replace("_", " ").replace("-", " ").strip().title()
+    raw_bytes = uploaded_file.getvalue()
     if ext == ".pdf":
-        pdf_path = str(DATA_DIR / f"_chat_{uploaded_file.name}")
-        with open(pdf_path, "wb") as f:
-            f.write(uploaded_file.getbuffer())
-        md = parse_pdf_to_markdown(pdf_path, language=st.session_state.doc_lang)
-        return clean_title or uploaded_file.name, md
-    raw_txt = uploaded_file.getvalue().decode("utf-8", errors="replace").strip()
-    return clean_title or uploaded_file.name, raw_txt
+        if len(raw_bytes) > MAX_PDF_UPLOAD_BYTES:
+            raise ValueError("PDF exceeds the 25 MB limit. Try a smaller file (under 20 pages).")
+        if not raw_bytes:
+            raise ValueError("The uploaded PDF is empty.")
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".pdf", prefix="bg_doc_", delete=False) as tf:
+                tf.write(raw_bytes)
+                tmp_path = tf.name
+            md = parse_pdf_to_markdown(tmp_path, language=st.session_state.doc_lang)
+            return clean_title or safe_name, md
+        finally:
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+    if len(raw_bytes) > MAX_TEXT_UPLOAD_BYTES:
+        raise ValueError("Text file exceeds the 2 MB limit.")
+    raw_txt = raw_bytes.decode("utf-8", errors="replace").strip()
+    return clean_title or safe_name, raw_txt
 
 
 def handle_composer_action(output_mode: str, raw_text: str, uploaded_file, custom_title: str) -> None:
+    active_lang = get_lang_info(st.session_state.language)
     cleaned_text = (raw_text or "").strip()
     vibe_question = ""
 
     if uploaded_file is not None:
-        with st.spinner(f"Reading {uploaded_file.name}..."):
+        safe_upload = Path(uploaded_file.name).name
+        with st.spinner(f"Reading {safe_upload}..."):
             inferred_title, content = extract_uploaded_doc(uploaded_file)
         if not content.strip():
             st.error("That file appears empty or unreadable. Try another PDF, TXT, MD, or CSV.")
@@ -1605,20 +1729,21 @@ def handle_composer_action(output_mode: str, raw_text: str, uploaded_file, custo
 
     elif output_mode == "Flashcards":
         st.session_state.nav_id = "hub"
-        st.toast(f"Deck ready: {st.session_state.topic_name}")
+        queue_toast(f"Deck ready: {st.session_state.topic_name}")
         st.rerun()
 
     elif output_mode == "Audio Cheat-Sheet":
-        with st.spinner(f"Building {lang_info['short']} Audio Cheat-Sheet..."):
+        with st.spinner(f"Building {active_lang['short']} Audio Cheat-Sheet..."):
             kit = generate_study_kit(st.session_state.topic_name, st.session_state.notes, st.session_state.language)
             st.session_state.study_kit = kit
+            st.session_state.tldr_audio = None
             if kit.get("keyterms"):
                 st.session_state.keyterms_str = ", ".join(kit["keyterms"])
             if st.session_state.enable_audio and kit.get("tldr_script"):
                 try:
-                    synthesize(kit["tldr_script"], "tldr.wav")
+                    st.session_state.tldr_audio = synthesize(kit["tldr_script"])
                 except Exception as exc:
-                    st.warning(f"Audio TL;DR skipped: {exc}")
+                    queue_warning(f"Audio TL;DR skipped: {exc}")
             persist()
         st.session_state.nav_id = "hub"
         st.rerun()
@@ -1634,15 +1759,16 @@ def handle_composer_action(output_mode: str, raw_text: str, uploaded_file, custo
                 past_prompts=past,
             )
             st.session_state.chintu_prompt = q
+            st.session_state.chintu_q_audio = None
             st.session_state.chintu_hint = ""
             st.session_state.chintu_prefill = ""
             st.session_state.chintu_last = None
             st.session_state.chintu_detected = ""
             if st.session_state.enable_audio:
                 try:
-                    synthesize(q, "chintu_q.wav")
-                except Exception:
-                    pass
+                    st.session_state.chintu_q_audio = synthesize(q)
+                except Exception as exc:
+                    queue_warning(f"Voice playback skipped: {exc}")
         st.session_state.nav_id = "chintu"
         st.rerun()
 
@@ -1658,29 +1784,30 @@ def handle_composer_action(output_mode: str, raw_text: str, uploaded_file, custo
                 past_prompts=past,
             )
             st.session_state.viva_prompt = q
+            st.session_state.viva_q_audio = None
             st.session_state.viva_hint = ""
             st.session_state.viva_prefill = ""
             st.session_state.viva_last = None
             st.session_state.viva_detected = ""
             if st.session_state.enable_audio:
                 try:
-                    synthesize(q, "viva_q.wav")
-                except Exception:
-                    pass
+                    st.session_state.viva_q_audio = synthesize(q)
+                except Exception as exc:
+                    queue_warning(f"Voice playback skipped: {exc}")
         st.session_state.nav_id = "viva"
         st.rerun()
 
     elif output_mode == "Vibe Studio":
         q_use = vibe_question or f"Explain the core idea of {st.session_state.topic_name} clearly with one real-world analogy."
         persona_default = list(PERSONAS.keys())[0]
-        with st.spinner(f"Explaining as {persona_default} ({lang_info['short']})..."):
+        with st.spinner(f"Explaining as {persona_default} ({active_lang['short']})..."):
             ans = ask_persona_tutor(q_use, st.session_state.notes, persona=persona_default, language=st.session_state.language)
             wav = None
             if st.session_state.enable_audio:
                 try:
-                    wav = synthesize(ans, "vibe_a.wav")
-                except Exception:
-                    wav = None
+                    wav = synthesize(ans)
+                except Exception as exc:
+                    queue_warning(f"Voice playback skipped: {exc}")
             st.session_state.xp += 10
             st.session_state.vibe_prefill = q_use
             st.session_state.vibe_log.insert(0, {"q": q_use, "persona": persona_default})
@@ -1691,7 +1818,7 @@ def handle_composer_action(output_mode: str, raw_text: str, uploaded_file, custo
 
 
 def render_voice_popover(label: str = "Voice & Language"):
-    with st.popover(label, icon=":material/tune:", width="stretch"):
+    with st.popover(label, icon=":material/tune:", help="Voice, language & speech settings", width="stretch"):
         cur_idx = LANG_KEYS.index(st.session_state.language) if st.session_state.language in LANG_KEYS else 0
         new_lang = st.selectbox(
             "Tutor & Voice Language (11 full-stack)",
@@ -1723,11 +1850,14 @@ def render_voice_popover(label: str = "Voice & Language"):
             value=st.session_state.speaker_id,
             placeholder="Default voice if blank",
         )
-        st.session_state.keyterms_str = st.text_input(
+        new_keyterms = st.text_input(
             "Voice Keyterms (Saaras v4)",
             value=st.session_state.keyterms_str,
             help="Biases Saaras v4 toward English technical terms inside Indian-language speech.",
         )
+        if new_keyterms != st.session_state.keyterms_str:
+            st.session_state.keyterms_str = new_keyterms
+            persist()
 
 
 def render_page_stepper(current_pid: str):
@@ -1749,8 +1879,8 @@ def render_page_stepper(current_pid: str):
             st.button(f"← {prev_lbl}", key=f"step_prev_{current_pid}", type="secondary", on_click=go_to, args=(prev_pid,), width="stretch")
         with sc2:
             st.markdown(
-                f'<div class="bg-step-dots">{dots_html}'
-                f'<span style="margin-left:0.4rem;">0{idx} / 0{len(FLOW_ORDER) - 1}</span></div>',
+                f'<nav aria-label="Page progress" class="bg-step-dots">{dots_html}'
+                f'<span style="margin-left:0.4rem;">{idx:02d} / {len(FLOW_ORDER) - 1:02d}</span></nav>',
                 unsafe_allow_html=True,
             )
         with sc3:
@@ -1766,7 +1896,7 @@ def show_features_dialog():
     st.markdown("**Live Now**")
     st.markdown(f'<div class="bg-chip-row">{live_html}</div>', unsafe_allow_html=True)
     st.write("")
-    st.markdown("**Planned Next (`sources.py`)**")
+    st.markdown("**Planned Next**")
     st.markdown(f'<div class="bg-chip-row">{next_html}</div>', unsafe_allow_html=True)
 
 
@@ -1775,8 +1905,8 @@ def show_languages_dialog():
     full = ["Telugu", "Hindi", "Tamil", "Kannada", "Malayalam", "Bengali", "Marathi", "Gujarati", "Punjabi", "Odia (od-IN)", "English (en-IN)"]
     extra = ["Assamese", "Urdu", "Nepali", "Konkani", "Kashmiri", "Sindhi", "Sanskrit", "Santali", "Manipuri", "Bodo", "Maithili", "Dogri"]
     st.caption("Switch any of the 11 end-to-end tutor voices via Voice & Language. PDF OCR and Saaras v4 cover 12 additional Indian languages.")
-    full_html = "".join(f'<span class="bg-chip">{l}</span>' for l in full)
-    extra_html = "".join(f'<span class="bg-chip">{l}</span>' for l in extra)
+    full_html = "".join(f'<span class="bg-chip">{html.escape(l)}</span>' for l in full)
+    extra_html = "".join(f'<span class="bg-chip">{html.escape(l)}</span>' for l in extra)
     st.markdown("**Full-Stack Tutor & Voice (11)**")
     st.markdown(f'<div class="bg-chip-row">{full_html}</div>', unsafe_allow_html=True)
     st.write("")
@@ -1814,6 +1944,11 @@ stats = compute_stats()
 pending_weak = sum(1 for c in st.session_state.weak_spots if not c.get("mastered"))
 lang_info = get_lang_info(st.session_state.language)
 page = st.session_state.nav_id
+
+flush_notices()
+if st.session_state.pending_open_dialog == "stack":
+    st.session_state.pending_open_dialog = ""
+    show_stack_dialog()
 
 # ─── Persistent Sidebar ───────────────────────────────────────────────────────
 with st.sidebar:
@@ -1944,7 +2079,7 @@ with st.sidebar:
                 <div class="bg-foot-meta">
                     <span>STRK {st.session_state.streak}</span>
                     <span>HP {st.session_state.hearts}/3</span>
-                    <span><span class="bg-saved-dot"></span>Saved</span>
+                    <span><span class="bg-saved-dot" style="background:{'#34d399' if st.session_state.last_save_ok else '#f59e0b'};"></span>{'Saved' if st.session_state.last_save_ok else 'Session'}</span>
                 </div>
             </div>
             """,
@@ -1979,8 +2114,8 @@ if page != "showcase":
                 )
         with top_l:
             st.markdown(
-                f'<div class="bg-topbar-meta"><strong>{html.escape(lang_info["short"])}</strong> ({lang_info["code"]})'
-                f' &nbsp;·&nbsp; {st.session_state.stt_mode}'
+                f'<div class="bg-topbar-meta"><strong>{html.escape(lang_info["short"])}</strong> ({html.escape(lang_info["code"])})'
+                f' &nbsp;·&nbsp; {html.escape(st.session_state.stt_mode)}'
                 f' &nbsp;·&nbsp; <strong>L{stats["level"]}</strong> ({stats["xp_to_next"]} XP left)'
                 f' &nbsp;·&nbsp; {st.session_state.rounds} rounds</div>',
                 unsafe_allow_html=True,
@@ -2219,9 +2354,21 @@ if page == "showcase":
             text-align: center;
             margin-top: 0.55rem;
             font-family: "IBM Plex Mono", "Cascadia Mono", monospace;
-            font-size: 0.63rem;
-            color: #71717a;
+            font-size: 0.65rem;
+            color: #8f96a6;
             letter-spacing: 0.04em;
+        }
+
+        /* Compact tablet/laptop topbar wrap so open sidebar never clips pills */
+        @media (max-width: 1080px) and (min-width: 769px) {
+            .st-key-sc_bar_row [data-testid="stHorizontalBlock"]:has(.st-key-top_pill_dock) {
+                flex-wrap: wrap !important;
+                gap: 0.45rem !important;
+            }
+            .st-key-top_pill_dock [data-testid="stHorizontalBlock"] {
+                flex-wrap: wrap !important;
+                justify-content: center !important;
+            }
         }
 
         /* ── Showcase Responsive Mobile Layout ────────────────────────────── */
@@ -2461,11 +2608,11 @@ if page == "showcase":
             [data-testid="stCustomComponentV1"],
             div[data-testid="stElementContainer"]:has(iframe) {
                 height: auto !important;
-                min-height: 600px !important;
+                min-height: 480px !important;
             }
             iframe {
-                height: 620px !important;
-                min-height: 600px !important;
+                height: 580px !important;
+                min-height: 480px !important;
             }
         }
 
@@ -2478,11 +2625,11 @@ if page == "showcase":
             }
             [data-testid="stCustomComponentV1"],
             div[data-testid="stElementContainer"]:has(iframe) {
-                min-height: 610px !important;
+                min-height: 480px !important;
             }
             iframe {
-                height: 630px !important;
-                min-height: 610px !important;
+                height: 575px !important;
+                min-height: 480px !important;
             }
         }
         </style>
@@ -2535,7 +2682,7 @@ if page == "showcase":
                 key="composer_text",
             )
 
-            att_col, hint_col, mode_col, send_col = st.columns([0.96, 2.55, 1.65, 0.88], vertical_alignment="center")
+            att_col, hint_col, mode_col, send_col = st.columns([1.05, 2.2, 1.75, 0.98], vertical_alignment="center")
 
             with att_col:
                 with st.container(key="composer_attach_wrap"):
@@ -2573,10 +2720,13 @@ if page == "showcase":
                             with st.spinner(f"Transcribing ({st.session_state.stt_mode})..."):
                                 try:
                                     vtxt, vdet = transcribe_widget(voice_clip, "composer")
-                                    st.session_state.composer_prefill = vtxt
-                                    st.session_state.composer_detected = vdet
-                                    st.toast("Voice transcribed into input bar")
-                                    st.rerun()
+                                    if not vtxt:
+                                        st.warning("No speech detected. Try recording closer to the mic.")
+                                    else:
+                                        st.session_state.composer_prefill = vtxt
+                                        st.session_state.composer_detected = vdet
+                                        queue_toast("Voice transcribed into input bar")
+                                        st.rerun()
                                 except Exception as exc:
                                     st.error(f"STT error: {exc}")
 
@@ -2611,6 +2761,8 @@ if page == "showcase":
                     send_clicked = st.button("Run →", key="composer_go", type="primary", width="stretch")
 
             if send_clicked:
+                if not (composer_prompt or "").strip() and uploaded_doc is None and out_mode != "Progress & Deck":
+                    st.toast(f"Using active deck: {st.session_state.topic_name}")
                 try:
                     handle_composer_action(out_mode, composer_prompt, uploaded_doc, st.session_state.composer_title)
                 except Exception as exc:
@@ -2679,17 +2831,22 @@ elif page == "hub":
                 kh1.markdown("#### Audio Cheat-Sheet")
                 if kh2.button("Generate Kit", icon=":material/auto_awesome:", type="secondary", key="gen_kit_btn", width="stretch"):
                     with st.spinner(f"Building {lang_info['short']} cheat-sheet & audio summary..."):
-                        kit = generate_study_kit(st.session_state.topic_name, st.session_state.notes, st.session_state.language)
-                        st.session_state.study_kit = kit
-                        if kit.get("keyterms"):
-                            st.session_state.keyterms_str = ", ".join(kit["keyterms"])
-                        if st.session_state.enable_audio and kit.get("tldr_script"):
-                            try:
-                                synthesize(kit["tldr_script"], "tldr.wav")
-                            except Exception as exc:
-                                st.warning(f"Audio TL;DR skipped: {exc}")
-                        persist()
-                        st.rerun()
+                        try:
+                            kit = generate_study_kit(st.session_state.topic_name, st.session_state.notes, st.session_state.language)
+                        except Exception as exc:
+                            st.error(f"Could not generate Study Kit: {exc}")
+                        else:
+                            st.session_state.study_kit = kit
+                            st.session_state.tldr_audio = None
+                            if kit.get("keyterms"):
+                                st.session_state.keyterms_str = ", ".join(kit["keyterms"])
+                            if st.session_state.enable_audio and kit.get("tldr_script"):
+                                try:
+                                    st.session_state.tldr_audio = synthesize(kit["tldr_script"])
+                                except Exception as exc:
+                                    queue_warning(f"Audio TL;DR skipped: {exc}")
+                            persist()
+                            st.rerun()
 
                 if st.session_state.study_kit:
                     kit = st.session_state.study_kit
@@ -2697,9 +2854,11 @@ elif page == "hub":
                         st.markdown(f"— {t}")
                     if kit.get("analogy"):
                         st.info(f"**Analogy:** {kit['analogy']}")
-                    if kit.get("tldr_script"):
+                    if kit.get("tldr_script") and st.session_state.tldr_audio:
                         st.caption("SPOKEN TL;DR · Bulbul v4 Flash")
-                        play_wav(str(DATA_DIR / "tldr.wav"))
+                        play_wav(st.session_state.tldr_audio)
+                    elif kit.get("tldr_script") and st.session_state.enable_audio:
+                        st.caption("Click **Generate Kit** to synthesize spoken audio for this summary.")
                 elif active_pack:
                     for line in active_pack["cheat_lines"]:
                         st.markdown(f"— {line}")
@@ -2715,7 +2874,7 @@ elif page == "hub":
                         with st.expander(f"Q0{idx} · {fc['q']}"):
                             st.write(fc["a"])
                 else:
-                    st.caption("Custom notes use oral recall directly—jump into **Teach Chintu** or **Viva Boss**, or load a pack from **Library (15)** for built-in flashcards.")
+                    st.caption(f"Custom notes use oral recall directly—jump into **Teach Chintu** or **Viva Boss**, or load a pack from **Library ({len(STARTER_PACKS)})** for built-in flashcards.")
 
                 with st.expander("View raw notes"):
                     st.text(st.session_state.notes[:2800] + ("…" if len(st.session_state.notes) > 2800 else ""))
@@ -2783,7 +2942,12 @@ elif page == "hub":
                     st.session_state.doc_lang = selected_doc_lang
                     persist()
 
-                uploaded = st.file_uploader("Select a PDF, TXT, MD, or CSV file", type=["pdf", "txt", "md", "csv"], label_visibility="collapsed")
+                uploaded = st.file_uploader(
+                    "Select a PDF, TXT, MD, or CSV file",
+                    type=["pdf", "txt", "md", "csv"],
+                    label_visibility="collapsed",
+                    key=f"hub_file_{st.session_state.hub_upload_nonce}",
+                )
                 st.write("")
                 if st.button(
                     "Import Document",
@@ -2793,12 +2957,16 @@ elif page == "hub":
                     width="stretch",
                     disabled=(uploaded is None),
                 ) and uploaded is not None:
-                    with st.spinner(f"Importing {uploaded.name}..."):
+                    with st.spinner(f"Importing {Path(uploaded.name).name}..."):
                         try:
                             title, md = extract_uploaded_doc(uploaded)
-                            apply_topic(title, md, extract_quick_keyterms(md))
-                            st.toast("Document imported — check Overview tab.")
-                            st.rerun()
+                            if not md.strip():
+                                st.error("That file appears empty or unreadable. Try another PDF, TXT, MD, or CSV.")
+                            else:
+                                apply_topic(title, md, extract_quick_keyterms(md))
+                                st.session_state.hub_upload_nonce += 1
+                                queue_toast("Document imported — check Overview tab.")
+                                st.rerun()
                         except Exception as exc:
                             st.error(f"Import error: {exc}")
 
@@ -2868,30 +3036,35 @@ elif page == "chintu":
                 width="stretch",
             ):
                 with st.spinner("Chintu is drafting a misconception..."):
-                    past = [h["q"] for h in st.session_state.chintu_log]
-                    q = generate_challenge(
-                        st.session_state.topic_name,
-                        st.session_state.notes,
-                        challenge_type="chintu",
-                        language=st.session_state.language,
-                        past_prompts=past,
-                    )
-                    st.session_state.chintu_prompt = q
-                    st.session_state.chintu_hint = ""
-                    st.session_state.chintu_prefill = ""
-                    st.session_state.chintu_last = None
-                    st.session_state.chintu_detected = ""
-                    if st.session_state.enable_audio:
-                        try:
-                            synthesize(q, "chintu_q.wav")
-                        except Exception as exc:
-                            st.warning(f"Audio skipped: {exc}")
-                    st.rerun()
+                    try:
+                        past = [h["q"] for h in st.session_state.chintu_log]
+                        q = generate_challenge(
+                            st.session_state.topic_name,
+                            st.session_state.notes,
+                            challenge_type="chintu",
+                            language=st.session_state.language,
+                            past_prompts=past,
+                        )
+                    except Exception as exc:
+                        st.error(f"Could not generate Chintu's doubt: {exc}")
+                    else:
+                        st.session_state.chintu_prompt = q
+                        st.session_state.chintu_q_audio = None
+                        st.session_state.chintu_hint = ""
+                        st.session_state.chintu_prefill = ""
+                        st.session_state.chintu_last = None
+                        st.session_state.chintu_detected = ""
+                        if st.session_state.enable_audio:
+                            try:
+                                st.session_state.chintu_q_audio = synthesize(q)
+                            except Exception as exc:
+                                queue_warning(f"Audio skipped: {exc}")
+                        st.rerun()
 
         if st.session_state.chintu_prompt:
             st.markdown(f'<div class="bg-quote">“{html.escape(st.session_state.chintu_prompt)}”</div>', unsafe_allow_html=True)
-            if st.session_state.enable_audio:
-                play_wav(str(DATA_DIR / "chintu_q.wav"))
+            if st.session_state.enable_audio and st.session_state.chintu_q_audio:
+                play_wav(st.session_state.chintu_q_audio)
 
     if st.session_state.chintu_prompt:
         st.write("")
@@ -2912,11 +3085,21 @@ elif page == "chintu":
                     st.session_state.chintu_input_mode = c_mode
                     st.rerun()
             with h_r:
-                if st.button("Hint", icon=":material/lightbulb:", type="secondary", key="chintu_hint_btn", width="stretch"):
+                if st.button(
+                    "Hint",
+                    icon=":material/lightbulb:",
+                    type="secondary",
+                    key="chintu_hint_btn",
+                    width="stretch",
+                    disabled=bool(st.session_state.chintu_hint),
+                ):
                     with st.spinner("Finding a clue..."):
-                        st.session_state.chintu_hint = generate_hint(
-                            st.session_state.chintu_prompt, st.session_state.notes, st.session_state.language
-                        )
+                        try:
+                            st.session_state.chintu_hint = generate_hint(
+                                st.session_state.chintu_prompt, st.session_state.notes, st.session_state.language
+                            )
+                        except Exception as exc:
+                            st.error(f"Could not generate hint: {exc}")
 
             if st.session_state.chintu_hint:
                 st.info(f"**Hint:** {st.session_state.chintu_hint}")
@@ -2927,11 +3110,14 @@ elif page == "chintu":
                     with st.spinner(f"Transcribing ({st.session_state.stt_mode})..."):
                         try:
                             txt, det = transcribe_widget(audio_in, "chintu")
-                            st.session_state.chintu_prefill = txt
-                            st.session_state.chintu_detected = det
-                            st.session_state.chintu_mode_prefill = "Type"
-                            st.toast("Transcribed — review & click Score")
-                            st.rerun()
+                            if not txt:
+                                st.warning("No speech detected. Try speaking clearly closer to the mic.")
+                            else:
+                                st.session_state.chintu_prefill = txt
+                                st.session_state.chintu_detected = det
+                                st.session_state.chintu_mode_prefill = "Type"
+                                queue_toast("Transcribed — review & click Score")
+                                st.rerun()
                         except Exception as exc:
                             st.error(f"STT error: {exc}")
                 else:
@@ -2947,53 +3133,60 @@ elif page == "chintu":
                     key="chintu_ans_box",
                 )
                 act_l, _ = st.columns([1.2, 2.8])
-                if act_l.button("Score Explanation", icon=":material/verified:", type="primary", key="chintu_grade", width="stretch") and ans.strip():
-                    with st.spinner("Scoring accuracy, clarity, and bluffing via Sarvam Prism..."):
-                        ev = evaluate_with_prism(st.session_state.chintu_prompt, ans.strip(), st.session_state.notes)
-                        reply = react_as_character(
-                            "chintu",
-                            st.session_state.chintu_prompt,
-                            ans.strip(),
-                            ev,
-                            st.session_state.notes,
-                            st.session_state.language,
-                        )
-                        wav = None
-                        if st.session_state.enable_audio:
+                if act_l.button("Score Explanation", icon=":material/verified:", type="primary", key="chintu_grade", width="stretch"):
+                    if not ans.strip():
+                        st.warning("Type or record an explanation first.")
+                    else:
+                        with st.spinner("Scoring accuracy, clarity, and bluffing via Sarvam Prism..."):
                             try:
-                                wav = synthesize(reply, "chintu_reply.wav")
-                            except Exception:
+                                ev = evaluate_with_prism(st.session_state.chintu_prompt, ans.strip(), st.session_state.notes)
+                                reply = react_as_character(
+                                    "chintu",
+                                    st.session_state.chintu_prompt,
+                                    ans.strip(),
+                                    ev,
+                                    st.session_state.notes,
+                                    st.session_state.language,
+                                )
+                            except Exception as exc:
+                                st.error(f"Could not score explanation: {exc}")
+                            else:
                                 wav = None
+                                if st.session_state.enable_audio:
+                                    try:
+                                        wav = synthesize(reply)
+                                    except Exception as exc:
+                                        queue_warning(f"Voice playback skipped: {exc}")
 
-                        xp_gain = 0
-                        if ev["verdict"] == "nailed":
-                            xp_gain = 40 + st.session_state.streak * 10
-                            st.session_state.xp += xp_gain
-                            st.session_state.streak += 1
-                            st.balloons()
-                        elif ev["verdict"] == "partial":
-                            xp_gain = 20
-                            st.session_state.xp += xp_gain
-                            add_weak_spot("Teach Chintu", st.session_state.chintu_prompt, ans.strip(), reply, ev)
-                        else:
-                            st.session_state.streak = 0
-                            add_weak_spot("Teach Chintu", st.session_state.chintu_prompt, ans.strip(), reply, ev)
+                                xp_gain = 0
+                                if ev["verdict"] == "nailed":
+                                    xp_gain = 40 + st.session_state.streak * 10
+                                    st.session_state.xp += xp_gain
+                                    st.session_state.streak += 1
+                                    st.session_state.pending_balloons = True
+                                elif ev["verdict"] == "partial":
+                                    xp_gain = 20
+                                    st.session_state.xp += xp_gain
+                                    add_weak_spot("Teach Chintu", st.session_state.chintu_prompt, ans.strip(), reply, ev)
+                                else:
+                                    st.session_state.streak = 0
+                                    add_weak_spot("Teach Chintu", st.session_state.chintu_prompt, ans.strip(), reply, ev)
 
-                        st.session_state.rounds += 1
-                        st.session_state.chintu_log.insert(
-                            0,
-                            {
-                                "q": st.session_state.chintu_prompt,
-                                "verdict": ev["verdict"],
-                                "xp": xp_gain,
-                                "accuracy": ev["accuracy_score"],
-                                "clarity": ev["clarity_score"],
-                                "bluff": ev["bluff_prob"],
-                            },
-                        )
-                        st.session_state.chintu_last = (ev, reply, xp_gain, wav)
-                        persist()
-                        st.rerun()
+                                st.session_state.rounds += 1
+                                st.session_state.chintu_log.insert(
+                                    0,
+                                    {
+                                        "q": st.session_state.chintu_prompt,
+                                        "verdict": ev["verdict"],
+                                        "xp": xp_gain,
+                                        "accuracy": ev["accuracy_score"],
+                                        "clarity": ev["clarity_score"],
+                                        "bluff": ev["bluff_prob"],
+                                    },
+                                )
+                                st.session_state.chintu_last = (ev, reply, xp_gain, wav)
+                                persist()
+                                st.rerun()
 
     if st.session_state.chintu_last:
         ev, reply, xp_gain, wav = st.session_state.chintu_last
@@ -3067,31 +3260,36 @@ elif page == "viva":
                     width="stretch",
                 ):
                     with st.spinner("Generating oral-viva question..."):
-                        past = [h["q"] for h in st.session_state.viva_log]
-                        q = generate_challenge(
-                            st.session_state.topic_name,
-                            st.session_state.notes,
-                            challenge_type="viva",
-                            difficulty=st.session_state.viva_diff,
-                            language=st.session_state.language,
-                            past_prompts=past,
-                        )
-                        st.session_state.viva_prompt = q
-                        st.session_state.viva_hint = ""
-                        st.session_state.viva_prefill = ""
-                        st.session_state.viva_last = None
-                        st.session_state.viva_detected = ""
-                        if st.session_state.enable_audio:
-                            try:
-                                synthesize(q, "viva_q.wav")
-                            except Exception as exc:
-                                st.warning(f"Audio skipped: {exc}")
-                        st.rerun()
+                        try:
+                            past = [h["q"] for h in st.session_state.viva_log]
+                            q = generate_challenge(
+                                st.session_state.topic_name,
+                                st.session_state.notes,
+                                challenge_type="viva",
+                                difficulty=st.session_state.viva_diff,
+                                language=st.session_state.language,
+                                past_prompts=past,
+                            )
+                        except Exception as exc:
+                            st.error(f"Could not generate Viva question: {exc}")
+                        else:
+                            st.session_state.viva_prompt = q
+                            st.session_state.viva_q_audio = None
+                            st.session_state.viva_hint = ""
+                            st.session_state.viva_prefill = ""
+                            st.session_state.viva_last = None
+                            st.session_state.viva_detected = ""
+                            if st.session_state.enable_audio:
+                                try:
+                                    st.session_state.viva_q_audio = synthesize(q)
+                                except Exception as exc:
+                                    queue_warning(f"Audio skipped: {exc}")
+                            st.rerun()
 
             if st.session_state.viva_prompt:
                 st.markdown(f'<div class="bg-quote">“{html.escape(st.session_state.viva_prompt)}”</div>', unsafe_allow_html=True)
-                if st.session_state.enable_audio:
-                    play_wav(str(DATA_DIR / "viva_q.wav"))
+                if st.session_state.enable_audio and st.session_state.viva_q_audio:
+                    play_wav(st.session_state.viva_q_audio)
 
         if st.session_state.viva_prompt:
             st.write("")
@@ -3112,11 +3310,21 @@ elif page == "viva":
                         st.session_state.viva_input_mode = v_mode
                         st.rerun()
                 with h_r:
-                    if st.button("Hint", icon=":material/lightbulb:", type="secondary", key="viva_hint_btn", width="stretch"):
+                    if st.button(
+                        "Hint",
+                        icon=":material/lightbulb:",
+                        type="secondary",
+                        key="viva_hint_btn",
+                        width="stretch",
+                        disabled=bool(st.session_state.viva_hint),
+                    ):
                         with st.spinner("Finding a clue..."):
-                            st.session_state.viva_hint = generate_hint(
-                                st.session_state.viva_prompt, st.session_state.notes, st.session_state.language
-                            )
+                            try:
+                                st.session_state.viva_hint = generate_hint(
+                                    st.session_state.viva_prompt, st.session_state.notes, st.session_state.language
+                                )
+                            except Exception as exc:
+                                st.error(f"Could not generate hint: {exc}")
 
                 if st.session_state.viva_hint:
                     st.info(f"**Hint:** {st.session_state.viva_hint}")
@@ -3127,11 +3335,14 @@ elif page == "viva":
                         with st.spinner(f"Transcribing ({st.session_state.stt_mode})..."):
                             try:
                                 txt, det = transcribe_widget(v_audio, "viva")
-                                st.session_state.viva_prefill = txt
-                                st.session_state.viva_detected = det
-                                st.session_state.viva_mode_prefill = "Type"
-                                st.toast("Transcribed — review & submit")
-                                st.rerun()
+                                if not txt:
+                                    st.warning("No speech detected. Try speaking clearly closer to the mic.")
+                                else:
+                                    st.session_state.viva_prefill = txt
+                                    st.session_state.viva_detected = det
+                                    st.session_state.viva_mode_prefill = "Type"
+                                    queue_toast("Transcribed — review & submit")
+                                    st.rerun()
                             except Exception as exc:
                                 st.error(f"STT error: {exc}")
                     else:
@@ -3147,58 +3358,65 @@ elif page == "viva":
                         key="viva_ans_box",
                     )
                     act_l, _ = st.columns([1.2, 2.8])
-                    if act_l.button("Submit Defense", icon=":material/verified:", type="primary", key="viva_grade", width="stretch") and v_ans.strip():
-                        with st.spinner("Evaluating with Sarvam Prism..."):
-                            ev = evaluate_with_prism(st.session_state.viva_prompt, v_ans.strip(), st.session_state.notes)
-                            reply = react_as_character(
-                                "boss",
-                                st.session_state.viva_prompt,
-                                v_ans.strip(),
-                                ev,
-                                st.session_state.notes,
-                                st.session_state.language,
-                            )
-                            wav = None
-                            if st.session_state.enable_audio:
+                    if act_l.button("Submit Defense", icon=":material/verified:", type="primary", key="viva_grade", width="stretch"):
+                        if not v_ans.strip():
+                            st.warning("Type or record your defense first.")
+                        else:
+                            with st.spinner("Evaluating with Sarvam Prism..."):
                                 try:
-                                    wav = synthesize(reply, "viva_reply.wav")
-                                except Exception:
+                                    ev = evaluate_with_prism(st.session_state.viva_prompt, v_ans.strip(), st.session_state.notes)
+                                    reply = react_as_character(
+                                        "boss",
+                                        st.session_state.viva_prompt,
+                                        v_ans.strip(),
+                                        ev,
+                                        st.session_state.notes,
+                                        st.session_state.language,
+                                    )
+                                except Exception as exc:
+                                    st.error(f"Could not evaluate defense: {exc}")
+                                else:
                                     wav = None
+                                    if st.session_state.enable_audio:
+                                        try:
+                                            wav = synthesize(reply)
+                                        except Exception as exc:
+                                            queue_warning(f"Voice playback skipped: {exc}")
 
-                            xp_gain = 0
-                            lost_heart = False
-                            if ev["verdict"] == "nailed" and ev["bluff_prob"] < 0.6:
-                                bonus = {"Warm-up": 35, "Standard": 50, "Boss": 75}[st.session_state.viva_diff]
-                                xp_gain = bonus + st.session_state.streak * 15
-                                st.session_state.xp += xp_gain
-                                st.session_state.streak += 1
-                                st.balloons()
-                            elif ev["verdict"] == "partial":
-                                xp_gain = 15
-                                st.session_state.xp += xp_gain
-                                add_weak_spot("Viva Boss", st.session_state.viva_prompt, v_ans.strip(), reply, ev)
-                            else:
-                                st.session_state.hearts = max(0, st.session_state.hearts - 1)
-                                st.session_state.streak = 0
-                                lost_heart = True
-                                add_weak_spot("Viva Boss", st.session_state.viva_prompt, v_ans.strip(), reply, ev)
+                                    xp_gain = 0
+                                    lost_heart = False
+                                    if ev["verdict"] == "nailed" and ev["bluff_prob"] < 0.6:
+                                        bonus = {"Warm-up": 35, "Standard": 50, "Boss": 75}[st.session_state.viva_diff]
+                                        xp_gain = bonus + st.session_state.streak * 15
+                                        st.session_state.xp += xp_gain
+                                        st.session_state.streak += 1
+                                        st.session_state.pending_balloons = True
+                                    elif ev["verdict"] == "partial":
+                                        xp_gain = 15
+                                        st.session_state.xp += xp_gain
+                                        add_weak_spot("Viva Boss", st.session_state.viva_prompt, v_ans.strip(), reply, ev)
+                                    else:
+                                        st.session_state.hearts = max(0, st.session_state.hearts - 1)
+                                        st.session_state.streak = 0
+                                        lost_heart = True
+                                        add_weak_spot("Viva Boss", st.session_state.viva_prompt, v_ans.strip(), reply, ev)
 
-                            st.session_state.rounds += 1
-                            st.session_state.viva_log.insert(
-                                0,
-                                {
-                                    "q": st.session_state.viva_prompt,
-                                    "diff": st.session_state.viva_diff,
-                                    "verdict": ev["verdict"],
-                                    "xp": xp_gain,
-                                    "accuracy": ev["accuracy_score"],
-                                    "clarity": ev["clarity_score"],
-                                    "bluff": ev["bluff_prob"],
-                                },
-                            )
-                            st.session_state.viva_last = (ev, reply, xp_gain, lost_heart, wav)
-                            persist()
-                            st.rerun()
+                                    st.session_state.rounds += 1
+                                    st.session_state.viva_log.insert(
+                                        0,
+                                        {
+                                            "q": st.session_state.viva_prompt,
+                                            "diff": st.session_state.viva_diff,
+                                            "verdict": ev["verdict"],
+                                            "xp": xp_gain,
+                                            "accuracy": ev["accuracy_score"],
+                                            "clarity": ev["clarity_score"],
+                                            "bluff": ev["bluff_prob"],
+                                        },
+                                    )
+                                    st.session_state.viva_last = (ev, reply, xp_gain, lost_heart, wav)
+                                    persist()
+                                    st.rerun()
 
         if st.session_state.viva_last:
             ev, reply, xp_gain, lost_heart, wav = st.session_state.viva_last
@@ -3317,11 +3535,14 @@ elif page == "vibe":
                     with st.spinner(f"Transcribing ({st.session_state.stt_mode})..."):
                         try:
                             txt, det = transcribe_widget(s_audio, "vibe")
-                            st.session_state.vibe_prefill = txt
-                            st.session_state.vibe_detected = det
-                            st.session_state.vibe_mode_prefill = "Type"
-                            st.toast("Transcribed — click Explain Now")
-                            st.rerun()
+                            if not txt:
+                                st.warning("No speech detected. Try speaking clearly closer to the mic.")
+                            else:
+                                st.session_state.vibe_prefill = txt
+                                st.session_state.vibe_detected = det
+                                st.session_state.vibe_mode_prefill = "Type"
+                                queue_toast("Transcribed — click Explain Now")
+                                st.rerun()
                         except Exception as exc:
                             st.error(f"STT error: {exc}")
                 else:
@@ -3337,33 +3558,39 @@ elif page == "vibe":
                     key="vibe_q_box",
                 )
                 go_clicked = st.button("Explain Now", icon=":material/play_arrow:", type="primary", key="vibe_go", width="stretch")
-                if go_clicked and q_text.strip():
-                    results = []
-                    with st.spinner(f"Generating {persona_a}{' & ' + persona_b if persona_b else ''} ({lang_info['short']})..."):
-                        ans_a = ask_persona_tutor(q_text.strip(), st.session_state.notes, persona=persona_a, language=st.session_state.language)
-                        wav_a = None
-                        if st.session_state.enable_audio:
+                if go_clicked:
+                    if not q_text.strip():
+                        st.warning("Pick a quick prompt or enter a question first.")
+                    else:
+                        results = []
+                        with st.spinner(f"Generating {persona_a}{' & ' + persona_b if persona_b else ''} ({lang_info['short']})..."):
                             try:
-                                wav_a = synthesize(ans_a, "vibe_a.wav")
-                            except Exception:
+                                ans_a = ask_persona_tutor(q_text.strip(), st.session_state.notes, persona=persona_a, language=st.session_state.language)
                                 wav_a = None
-                        results.append((persona_a, ans_a, wav_a))
+                                if st.session_state.enable_audio:
+                                    try:
+                                        wav_a = synthesize(ans_a)
+                                    except Exception as exc:
+                                        queue_warning(f"Voice playback skipped for {persona_a}: {exc}")
+                                results.append((persona_a, ans_a, wav_a))
 
-                        if persona_b:
-                            ans_b = ask_persona_tutor(q_text.strip(), st.session_state.notes, persona=persona_b, language=st.session_state.language)
-                            wav_b = None
-                            if st.session_state.enable_audio:
-                                try:
-                                    wav_b = synthesize(ans_b, "vibe_b.wav")
-                                except Exception:
+                                if persona_b:
+                                    ans_b = ask_persona_tutor(q_text.strip(), st.session_state.notes, persona=persona_b, language=st.session_state.language)
                                     wav_b = None
-                            results.append((persona_b, ans_b, wav_b))
-
-                    st.session_state.xp += 10
-                    st.session_state.vibe_log.insert(0, {"q": q_text.strip(), "persona": persona_a})
-                    st.session_state.vibe_last = results
-                    persist()
-                    st.rerun()
+                                    if st.session_state.enable_audio:
+                                        try:
+                                            wav_b = synthesize(ans_b)
+                                        except Exception as exc:
+                                            queue_warning(f"Voice playback skipped for {persona_b}: {exc}")
+                                    results.append((persona_b, ans_b, wav_b))
+                            except Exception as exc:
+                                st.error(f"Could not generate explanation: {exc}")
+                            else:
+                                st.session_state.xp += 10
+                                st.session_state.vibe_log.insert(0, {"q": q_text.strip(), "persona": persona_a})
+                                st.session_state.vibe_last = results
+                                persist()
+                                st.rerun()
 
     if compare:
         render_vibe_ask_box()
@@ -3469,14 +3696,17 @@ elif page == "deck":
     m3.metric("Current Streak", st.session_state.streak)
     m4.metric("Health (Viva)", f"{st.session_state.hearts}/3")
 
-    recent_rows = []
-    for i, item in enumerate(reversed(st.session_state.chintu_log), 1):
-        if item.get("accuracy") is not None and item.get("bluff") is not None:
-            recent_rows.append((f"C{i}", float(item["accuracy"]), float(item["bluff"]), item.get("verdict", "")))
-    for i, item in enumerate(reversed(st.session_state.viva_log), 1):
-        if item.get("accuracy") is not None and item.get("bluff") is not None:
-            recent_rows.append((f"V{i}", float(item["accuracy"]), float(item["bluff"]), item.get("verdict", "")))
-    recent_rows = recent_rows[-10:]
+    recent_c = [
+        (f"C{i}", float(item["accuracy"]), float(item["bluff"]), str(item.get("verdict", "")))
+        for i, item in enumerate(reversed(st.session_state.chintu_log), 1)
+        if item.get("accuracy") is not None and item.get("bluff") is not None
+    ][-5:]
+    recent_v = [
+        (f"V{i}", float(item["accuracy"]), float(item["bluff"]), str(item.get("verdict", "")))
+        for i, item in enumerate(reversed(st.session_state.viva_log), 1)
+        if item.get("accuracy") is not None and item.get("bluff") is not None
+    ][-5:]
+    recent_rows = recent_c + recent_v
 
     if recent_rows:
         st.write("")
@@ -3500,13 +3730,15 @@ elif page == "deck":
                         f'</div>'
                     )
                 st.markdown(
-                    f'<div class="bg-chart-wrap">{"".join(cols_html)}</div>'
+                    f'<div class="bg-chart-wrap" role="img" aria-label="Recent accuracy and bluff risk scores">{"".join(cols_html)}</div>'
                     f'<div class="bg-legend">'
                     f'<span><span class="bg-sw" style="background:#34d399;"></span>Accuracy (0–3)</span>'
                     f'<span><span class="bg-sw" style="background:#f07845;"></span>Bluff Risk (%)</span>'
                     f'</div>',
                     unsafe_allow_html=True,
                 )
+                summary_bits = [f"{lbl}: {acc:.0f}/3 ({int(bluff * 100)}%)" for lbl, acc, bluff, _ in recent_rows[-4:]]
+                st.caption("Latest: " + " · ".join(summary_bits))
 
         with ch_r:
             with st.container(border=True):
@@ -3547,7 +3779,7 @@ elif page == "deck":
             st.progress(quest_done / len(quest_items))
             for label, ok in quest_items:
                 cls = "bg-quest-done" if ok else ""
-                marker = "×" if ok else "·"
+                marker = "✓" if ok else "·"
                 st.markdown(f'<div class="bg-quest-row {cls}">{marker}&nbsp;&nbsp;{html.escape(label)}</div>', unsafe_allow_html=True)
 
     with act_col:
@@ -3571,14 +3803,17 @@ elif page == "deck":
                 type="primary",
                 width="stretch",
             )
-            if st.button("Load Demo Stats", icon=":material/analytics:", type="secondary", key="act_load_demo", width="stretch"):
-                load_demo_stats()
-                st.toast("Sample stats loaded")
-                st.rerun()
-            if st.button("Reset Saved Progress", icon=":material/delete_outline:", type="secondary", key="reset_prog_btn", width="stretch"):
-                reset_progress()
-                st.toast("Progress cleared")
-                st.rerun()
+            if not stats["is_demo"] and st.session_state.rounds > 0:
+                if st.button("Load Demo Stats", icon=":material/analytics:", type="secondary", key="act_load_demo", width="stretch"):
+                    load_demo_stats()
+                    queue_toast("Sample stats loaded")
+                    st.rerun()
+            with st.popover("Reset Saved Progress", icon=":material/delete_outline:", width="stretch"):
+                st.caption("This clears XP, streaks, round history, and your Weak-Spots Deck.")
+                if st.button("Confirm Reset", type="primary", key="reset_prog_btn", width="stretch"):
+                    reset_progress()
+                    queue_toast("Progress cleared")
+                    st.rerun()
 
     st.write("")
     st.markdown("#### Weak-Spots Deck")
@@ -3586,45 +3821,63 @@ elif page == "deck":
         st.info("No weak spots logged yet. Complete a **Teach Chintu** or **Viva Boss** round, or click **Load Demo Stats** above to preview a populated dashboard.")
     else:
         for i, card in enumerate(st.session_state.weak_spots):
-            is_done = card.get("mastered", False)
+            card_id = card.get("id") or f"idx_{i}"
+            if not card.get("id"):
+                card["id"] = card_id
+            is_done = bool(card.get("mastered", False))
             status_tag = "MASTERED" if is_done else "RETRY"
-            with st.expander(f"{status_tag} · {card['question'][:78]}", expanded=(i == 0 and not is_done)):
-                st.write(f"Prompt:")
-                st.caption(f"Previous: _{card['your_answer']}_  ·  ACC `{card['accuracy']}/3` · BLUFF `{int(card['bluff'] * 100)}%`")
-                st.info(f"Coach Hint:")
+            q_text_card = str(card.get("question", ""))
+            ans_prev = str(card.get("your_answer", ""))
+            fb_text = str(card.get("feedback", "") or "No coach feedback recorded.")
+            acc_val = card.get("accuracy", "—")
+            bluff_pct_card = int(float(card.get("bluff", 0) or 0) * 100)
+            with st.expander(f"{status_tag} · {q_text_card[:78]}", expanded=(i == 0 and not is_done)):
+                st.markdown(f"**Prompt:** {q_text_card}")
+                st.caption(f"Previous answer: {ans_prev}  ·  ACC `{acc_val}/3` · BLUFF `{bluff_pct_card}%`")
+                st.info(f"**Coach Hint:** {fb_text}")
 
                 if not is_done:
-                    st.session_state.setdefault(f"retry_text_{i}", "")
-                    rmic = st.audio_input("Record retry (up to 30s)", key=f"retry_mic_{i}")
-                    if rmic is not None and st.button("Transcribe (Saaras v4)", icon=":material/mic:", type="secondary", key=f"retry_stt_{i}"):
+                    st.session_state.setdefault(f"retry_text_{card_id}", "")
+                    rmic = st.audio_input("Record retry (up to 30s)", key=f"retry_mic_{card_id}")
+                    if rmic is not None and st.button("Transcribe (Saaras v4)", icon=":material/mic:", type="secondary", key=f"retry_stt_{card_id}"):
                         with st.spinner("Transcribing..."):
                             try:
-                                rtxt, _ = transcribe_widget(rmic, f"retry_{i}")
-                                st.session_state[f"retry_text_{i}"] = rtxt
-                                st.rerun()
+                                rtxt, _ = transcribe_widget(rmic, f"retry_{card_id}")
+                                if not rtxt:
+                                    st.warning("No speech detected. Try speaking clearly closer to the mic.")
+                                else:
+                                    st.session_state[f"retry_text_{card_id}"] = rtxt
+                                    st.rerun()
                             except Exception as exc:
                                 st.error(f"STT error: {exc}")
 
-                    retry_ans = st.text_area("Retry answer:", key=f"retry_text_{i}", height=80)
+                    retry_ans = st.text_area("Retry answer:", key=f"retry_text_{card_id}", height=80)
                     rc1, rc2 = st.columns([1.4, 1])
-                    if rc1.button("Grade Retry (Prism)", icon=":material/science:", type="primary", key=f"retry_grade_{i}") and retry_ans.strip():
-                        with st.spinner("Re-evaluating..."):
-                            ev = evaluate_with_prism(card["question"], retry_ans.strip(), st.session_state.notes)
-                            st.session_state.rounds += 1
-                            if ev["verdict"] == "nailed":
-                                st.session_state.weak_spots[i]["mastered"] = True
-                                st.session_state.xp += 35
-                                st.balloons()
-                                st.toast("Gap mastered (+35 XP)")
-                            else:
-                                st.session_state.weak_spots[i]["your_answer"] = retry_ans.strip()
-                                st.session_state.weak_spots[i]["accuracy"] = ev["accuracy_score"]
-                                st.session_state.weak_spots[i]["bluff"] = ev["bluff_prob"]
-                                st.toast(f"Verdict: {ev['verdict'].upper()} — try once more")
-                            persist()
-                            st.rerun()
+                    if rc1.button("Grade Retry (Prism)", icon=":material/science:", type="primary", key=f"retry_grade_{card_id}"):
+                        if not retry_ans.strip():
+                            st.warning("Type or record your retry answer first.")
+                        else:
+                            with st.spinner("Re-evaluating..."):
+                                try:
+                                    ev = evaluate_with_prism(q_text_card, retry_ans.strip(), st.session_state.notes)
+                                except Exception as exc:
+                                    st.error(f"Could not evaluate retry: {exc}")
+                                else:
+                                    st.session_state.rounds += 1
+                                    if ev["verdict"] == "nailed":
+                                        st.session_state.weak_spots[i]["mastered"] = True
+                                        st.session_state.xp += 35
+                                        st.session_state.pending_balloons = True
+                                        queue_toast("Gap mastered (+35 XP)")
+                                    else:
+                                        st.session_state.weak_spots[i]["your_answer"] = retry_ans.strip()
+                                        st.session_state.weak_spots[i]["accuracy"] = ev["accuracy_score"]
+                                        st.session_state.weak_spots[i]["bluff"] = ev["bluff_prob"]
+                                        queue_toast(f"Verdict: {ev['verdict'].upper()} — try once more")
+                                    persist()
+                                    st.rerun()
 
-                    if rc2.button("Mark Mastered (+25 XP)", icon=":material/check_circle:", type="secondary", key=f"mark_done_{i}"):
+                    if rc2.button("Mark Mastered (+25 XP)", icon=":material/check_circle:", type="secondary", key=f"mark_done_{card_id}"):
                         st.session_state.weak_spots[i]["mastered"] = True
                         st.session_state.xp += 25
                         persist()
