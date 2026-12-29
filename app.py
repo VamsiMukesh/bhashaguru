@@ -2332,7 +2332,7 @@ if page == "showcase":
             line-height: 1.4;
         }
 
-        /* Single Minimal Centered AI Composer */
+        /* Single Unified Obsidian-Slate Glass AI Composer */
         .st-key-hero_composer_shell {
             width: 100% !important;
             max-width: 820px !important;
@@ -2340,104 +2340,296 @@ if page == "showcase":
             padding: 0 1.4rem !important;
             position: relative !important;
             z-index: 25 !important;
+            box-sizing: border-box !important;
         }
         .st-key-hero_composer_box {
             display: block !important;
             height: auto !important;
             min-height: 0 !important;
             overflow: visible !important;
-            background: rgba(20, 23, 30, 0.94) !important;
-            border: 1px solid rgba(255, 255, 255, 0.18) !important;
-            border-radius: 14px !important;
-            padding: 0.72rem 0.88rem 0.68rem 0.88rem !important;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 18px 40px rgba(0, 0, 0, 0.48) !important;
+            background: linear-gradient(180deg, rgba(22, 27, 36, 0.90) 0%, rgba(14, 18, 26, 0.94) 100%) !important;
+            backdrop-filter: blur(16px) !important;
+            -webkit-backdrop-filter: blur(16px) !important;
+            border: 1px solid rgba(255, 255, 255, 0.10) !important;
+            border-radius: 16px !important;
+            padding: 0 !important;
+            box-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.08),
+                0 16px 40px rgba(0, 0, 0, 0.45) !important;
+            transition: border-color 180ms ease, box-shadow 180ms ease !important;
+            box-sizing: border-box !important;
+        }
+        .st-key-hero_composer_box:focus-within {
+            border-color: rgba(249, 115, 22, 0.45) !important;
+            box-shadow:
+                0 0 0 3px rgba(249, 115, 22, 0.12),
+                inset 0 1px 0 rgba(255, 255, 255, 0.10),
+                0 18px 44px rgba(0, 0, 0, 0.52) !important;
         }
         .st-key-hero_composer_box > [data-testid="stVerticalBlock"],
         .st-key-hero_composer_box [data-testid="stVerticalBlock"] {
-            gap: 0.52rem !important;
+            gap: 0 !important;
             height: auto !important;
-        }
-        .st-key-hero_composer_box [data-testid="stHorizontalBlock"] {
-            align-items: center !important;
-            gap: 0.5rem !important;
+            min-height: 0 !important;
         }
         .st-key-hero_composer_box [data-testid="stElementContainer"],
         .st-key-hero_composer_box [data-testid="stMarkdownContainer"],
         .st-key-hero_composer_box [data-testid="stMarkdownContainer"] p {
             margin: 0 !important;
-            line-height: 1.3 !important;
+            line-height: 1.35 !important;
+        }
+
+        /* 1. Completely borderless, transparent prompt input inside unified shell */
+        .st-key-hero_composer_box [data-testid="stTextInput"],
+        .st-key-hero_composer_box [data-testid="stTextInput"] > div,
+        .st-key-hero_composer_box [data-testid="stTextInput"] div[data-baseweb="input"],
+        .st-key-hero_composer_box [data-testid="stTextInput"] div[data-baseweb="base-input"] {
+            background: transparent !important;
+            background-color: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            outline: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
         }
         .st-key-hero_composer_box [data-testid="stTextInput"] input {
-            background: rgba(255, 255, 255, 0.03) !important;
-            border: 1px solid rgba(255, 255, 255, 0.10) !important;
-            border-radius: 9px !important;
-            min-height: 2.6rem !important;
-            padding: 0.48rem 0.85rem !important;
-            font-size: 0.92rem !important;
-            color: #f7f7f9 !important;
+            background: transparent !important;
+            background-color: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            outline: none !important;
+            border-radius: 16px 16px 0 0 !important;
+            min-height: 50px !important;
+            padding: 14px 18px 10px 18px !important;
+            font-size: 0.96rem !important;
+            line-height: 1.45 !important;
+            color: #f8fafc !important;
+            width: 100% !important;
+            box-sizing: border-box !important;
         }
-        .st-key-hero_composer_box [data-testid="stTextInput"] input::placeholder { color: #8f96a6 !important; opacity: 1 !important; }
-        .st-key-hero_composer_box [data-testid="stTextInput"] input:focus { border-color: rgba(240, 120, 69, 0.62) !important; background: rgba(255, 255, 255, 0.05) !important; }
+        .st-key-hero_composer_box [data-testid="stTextInput"] input::placeholder {
+            color: #8f96a6 !important;
+            opacity: 1 !important;
+        }
+        .st-key-hero_composer_box [data-testid="stTextInput"] input:focus {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            outline: none !important;
+        }
+        /* Hide Streamlit's inline "Press Enter to apply" hint only inside unified composer bar */
+        .st-key-hero_composer_box [data-testid="InputInstructions"] {
+            display: none !important;
+        }
 
-        .st-key-composer_attach_wrap button {
-            min-height: 2.24rem !important;
-            height: 2.24rem !important;
-            padding: 0 0.65rem !important;
-            border-radius: 8px !important;
+        /* 2. Bottom action toolbar with subtle hairline divider */
+        .st-key-hero_composer_box [data-testid="stHorizontalBlock"] {
+            align-items: center !important;
+            gap: 8px !important;
+            padding: 10px 14px 12px 14px !important;
+            border-top: 1px solid rgba(255, 255, 255, 0.06) !important;
+            box-sizing: border-box !important;
+        }
+
+        /* Unified + Attach button (38px desktop) */
+        section[data-testid="stMain"] .st-key-composer_attach_wrap button,
+        section[data-testid="stMain"] .st-key-composer_attach_wrap [data-testid="stPopover"] > div > button {
+            height: 38px !important;
+            min-height: 38px !important;
+            padding: 0 12px !important;
+            border-radius: 10px !important;
             background: rgba(255, 255, 255, 0.055) !important;
-            border: 1px solid rgba(255, 255, 255, 0.14) !important;
+            border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            box-shadow: none !important;
+            color: #e2e8f0 !important;
             white-space: nowrap !important;
+            transition: background 140ms ease, border-color 140ms ease, transform 140ms ease !important;
         }
-        .st-key-composer_attach_wrap button p { font-size: 0.79rem !important; font-weight: 500 !important; margin: 0 !important; }
-        .st-key-hero_composer_box [data-testid="stSelectbox"] div[data-baseweb="select"] > div {
-            min-height: 2.24rem !important;
-            border-radius: 8px !important;
-            background: rgba(255, 255, 255, 0.05) !important;
-            border: 1px solid rgba(255, 255, 255, 0.14) !important;
-            font-size: 0.81rem !important;
+        section[data-testid="stMain"] .st-key-composer_attach_wrap button:hover,
+        section[data-testid="stMain"] .st-key-composer_attach_wrap [data-testid="stPopover"] > div > button:hover {
+            background: rgba(255, 255, 255, 0.10) !important;
+            border-color: rgba(255, 255, 255, 0.22) !important;
+            transform: translateY(-1px);
         }
-        .st-key-composer_send_wrap button {
-            min-height: 2.24rem !important;
-            height: 2.24rem !important;
-            padding: 0 0.8rem !important;
-            border-radius: 8px !important;
-            background: #f4f5f7 !important;
-            border: 1px solid #f4f5f7 !important;
-            font-weight: 600 !important;
+        .st-key-composer_attach_wrap button p {
+            font-size: 0.82rem !important;
+            font-weight: 500 !important;
+            color: #e2e8f0 !important;
+            margin: 0 !important;
         }
-        .st-key-composer_send_wrap button p { font-size: 0.81rem !important; color: #0d0e12 !important; margin: 0 !important; }
 
-        .bg-composer-hint {
-            font-family: "IBM Plex Mono", "Cascadia Mono", monospace;
-            font-size: 0.67rem;
-            color: #8f96a6;
+        /* 3. Unified Mode Selectbox — strip all duplicate nested borders/fills */
+        .st-key-hero_composer_box [data-testid="stSelectbox"],
+        .st-key-hero_composer_box [data-testid="stSelectbox"] > div,
+        .st-key-hero_composer_box [data-testid="stSelectbox"] div[data-baseweb="select"] {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+        .st-key-hero_composer_box [data-testid="stSelectbox"] div[data-baseweb="select"] > div {
+            height: 38px !important;
+            min-height: 38px !important;
+            border-radius: 10px !important;
+            background: rgba(255, 255, 255, 0.055) !important;
+            border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            box-shadow: none !important;
+            font-size: 0.82rem !important;
+            font-weight: 500 !important;
+            color: #e2e8f0 !important;
+            padding: 0 8px 0 12px !important;
+            transition: background 140ms ease, border-color 140ms ease !important;
+            box-sizing: border-box !important;
+        }
+        .st-key-hero_composer_box [data-testid="stSelectbox"] div[data-baseweb="select"] > div:hover {
+            background: rgba(255, 255, 255, 0.095) !important;
+            border-color: rgba(255, 255, 255, 0.22) !important;
+        }
+        .st-key-hero_composer_box [data-testid="stSelectbox"] div[data-baseweb="select"] > div > div,
+        .st-key-hero_composer_box [data-testid="stSelectbox"] div[data-baseweb="select"] input {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            outline: none !important;
+            color: #f1f5f9 !important;
+        }
+        .st-key-hero_composer_box [data-testid="stSelectbox"] svg {
+            fill: #94a3b8 !important;
+            color: #94a3b8 !important;
+        }
+        /* Dark obsidian dropdown menu for BaseWeb Select (no white flash, no double border) */
+        div[data-baseweb="popover"] {
+            background: #12161f !important;
+            border: 1px solid rgba(255, 255, 255, 0.14) !important;
+            border-radius: 12px !important;
+            box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55) !important;
+            color: #e2e8f0 !important;
+        }
+        div[data-baseweb="popover"] > div {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+        ul[role="listbox"][data-baseweb="menu"] {
+            background: #12161f !important;
+            border: none !important;
+            box-shadow: none !important;
+            border-radius: 12px !important;
+            color: #e2e8f0 !important;
+        }
+        ul[role="listbox"][data-baseweb="menu"] li[role="option"] {
+            background: transparent !important;
+            color: #e2e8f0 !important;
+            font-size: 0.84rem !important;
+            border-radius: 7px !important;
+            margin: 2px 4px !important;
+        }
+        ul[role="listbox"][data-baseweb="menu"] li[role="option"]:hover,
+        ul[role="listbox"][data-baseweb="menu"] li[role="option"][aria-selected="true"] {
+            background: rgba(255, 255, 255, 0.09) !important;
+            color: #ffffff !important;
+        }
+
+        /* Crisp Primary Run Button (38px desktop) */
+        section[data-testid="stMain"] .st-key-composer_send_wrap button,
+        section[data-testid="stMain"] .st-key-composer_send_wrap button[data-testid^="stBaseButton"] {
+            height: 38px !important;
+            min-height: 38px !important;
+            padding: 0 14px !important;
+            border-radius: 10px !important;
+            background: #f8fafc !important;
+            border: 1px solid #f8fafc !important;
+            color: #0b0f17 !important;
+            font-weight: 600 !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25) !important;
+            white-space: nowrap !important;
+            transition: background 140ms ease, box-shadow 140ms ease, transform 140ms ease !important;
+        }
+        section[data-testid="stMain"] .st-key-composer_send_wrap button:hover,
+        section[data-testid="stMain"] .st-key-composer_send_wrap button[data-testid^="stBaseButton"]:hover {
+            background: #ffffff !important;
+            box-shadow: 0 6px 18px rgba(248, 250, 252, 0.18) !important;
+            transform: translateY(-1px);
+        }
+        section[data-testid="stMain"] .st-key-composer_send_wrap button p,
+        section[data-testid="stMain"] .st-key-composer_send_wrap button span,
+        section[data-testid="stMain"] .st-key-composer_send_wrap button svg {
+            font-size: 0.83rem !important;
+            font-weight: 600 !important;
+            color: #0b0f17 !important;
+            fill: #0b0f17 !important;
+            margin: 0 !important;
+        }
+
+        /* Sleek Active Deck / Attachment Pill */
+        .bg-composer-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            max-width: 100%;
+            min-width: 0;
+            padding: 5px 10px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            color: #cbd5e1;
+            font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+            font-size: 0.77rem;
+            font-weight: 500;
+            line-height: 1.2;
             white-space: nowrap;
             overflow: hidden;
-            text-overflow: ellipsis;
-            padding: 0 0.2rem;
+            box-sizing: border-box;
         }
-        .bg-composer-hint strong { color: #d4d7e0; font-weight: 500; }
-        .bg-composer-chip {
-            display: inline-block;
+        .bg-composer-chip-text {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            min-width: 0;
+        }
+        .bg-composer-chip strong {
+            color: #f1f5f9;
+            font-weight: 600;
+        }
+        .bg-composer-chip-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #f07845;
+            flex-shrink: 0;
+        }
+        .bg-composer-chip.is-ready {
             color: #a7f3d0;
-            border: 1px solid rgba(52, 211, 153, 0.36);
-            background: rgba(52, 211, 153, 0.10);
-            border-radius: 5px;
-            padding: 0.14rem 0.5rem;
+            background: rgba(52, 211, 153, 0.09);
+            border-color: rgba(52, 211, 153, 0.30);
+        }
+        .bg-composer-chip.is-ready .bg-composer-chip-dot {
+            background: #34d399;
+        }
+
+        /* Footer caption */
+        .bg-composer-foot {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 0.4rem 0.6rem;
+            text-align: center;
+            margin-top: 0.6rem;
             font-family: "IBM Plex Mono", "Cascadia Mono", monospace;
             font-size: 0.66rem;
-            white-space: nowrap;
-            max-width: 100%;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .bg-composer-foot {
-            text-align: center;
-            margin-top: 0.55rem;
-            font-family: "IBM Plex Mono", "Cascadia Mono", monospace;
-            font-size: 0.65rem;
             color: #8f96a6;
-            letter-spacing: 0.04em;
+            letter-spacing: 0.03em;
+            line-height: 1.45;
+        }
+        .bg-composer-kbd {
+            display: inline-block;
+            padding: 1px 6px;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #cbd5e1;
+            font-size: 0.62rem;
         }
 
         /* Compact tablet/laptop topbar wrap so open sidebar never clips pills */
@@ -2635,20 +2827,21 @@ if page == "showcase":
                 box-sizing: border-box !important;
             }
             .st-key-hero_composer_box {
-                padding: 0.85rem 0.88rem !important;
-                border-radius: 12px !important;
+                padding: 0 !important;
+                border-radius: 14px !important;
                 max-width: 100% !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
             }
             .st-key-hero_composer_box [data-testid="stTextInput"] input {
                 font-size: 16px !important;
-                min-height: 44px !important;
-                padding: 0.55rem 0.8rem !important;
+                min-height: 48px !important;
+                padding: 13px 14px 9px 14px !important;
             }
             .st-key-hero_composer_box [data-testid="stHorizontalBlock"] {
                 flex-wrap: wrap !important;
-                gap: 0.5rem !important;
+                gap: 8px !important;
+                padding: 10px 12px 12px 12px !important;
             }
             .st-key-hero_composer_box [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
                 min-width: 100% !important;
@@ -2656,32 +2849,32 @@ if page == "showcase":
                 width: 100% !important;
                 max-width: 100% !important;
             }
-            .st-key-composer_attach_wrap button,
-            .st-key-composer_send_wrap button {
+            section[data-testid="stMain"] .st-key-composer_attach_wrap button,
+            section[data-testid="stMain"] .st-key-composer_attach_wrap [data-testid="stPopover"] > div > button,
+            section[data-testid="stMain"] .st-key-composer_send_wrap button,
+            section[data-testid="stMain"] .st-key-composer_send_wrap button[data-testid^="stBaseButton"] {
                 min-height: 44px !important;
                 height: auto !important;
                 width: 100% !important;
             }
             .st-key-hero_composer_box [data-testid="stSelectbox"] div[data-baseweb="select"] > div {
                 min-height: 44px !important;
+                height: auto !important;
                 font-size: 16px !important;
             }
-            .bg-composer-hint {
-                white-space: normal !important;
-                word-break: break-word !important;
-                font-size: 0.7rem !important;
-                padding: 0.1rem 0.15rem !important;
-            }
             .bg-composer-chip {
-                white-space: normal !important;
-                word-break: break-word !important;
                 max-width: 100% !important;
-                box-sizing: border-box !important;
+                border-radius: 9px !important;
+                padding: 6px 10px !important;
+                font-size: 0.78rem !important;
             }
             .bg-composer-foot {
-                font-size: 0.62rem !important;
+                font-size: 0.63rem !important;
                 line-height: 1.45 !important;
                 padding: 0 0.25rem !important;
+            }
+            .bg-composer-kbd-wrap {
+                display: none !important;
             }
         }
 
@@ -2702,7 +2895,7 @@ if page == "showcase":
                 padding: 0 0.85rem !important;
             }
             .st-key-hero_composer_box {
-                padding: 0.8rem 0.82rem !important;
+                padding: 0 !important;
             }
             [data-testid="stCustomComponentV1"],
             div[data-testid="stElementContainer"]:has(iframe) {
@@ -2862,16 +3055,29 @@ if page == "showcase":
             with hint_col:
                 if uploaded_doc is not None:
                     ext_lbl = Path(uploaded_doc.name).suffix.upper().lstrip(".") or "FILE"
-                    hint_html = f'<span class="bg-composer-chip">{html.escape(uploaded_doc.name)} ({ext_lbl})</span>'
+                    safe_fn = html.escape(uploaded_doc.name)
+                    hint_html = (
+                        f'<span class="bg-composer-chip is-ready" title="{safe_fn}">'
+                        f'<span class="bg-composer-chip-dot"></span>'
+                        f'<span class="bg-composer-chip-text">{safe_fn} ({ext_lbl})</span>'
+                        f'</span>'
+                    )
                 elif st.session_state.composer_detected:
-                    hint_html = f'<span class="bg-composer-chip">Voice: {html.escape(st.session_state.composer_detected)}</span>'
+                    safe_det = html.escape(st.session_state.composer_detected)
+                    hint_html = (
+                        f'<span class="bg-composer-chip is-ready" title="Detected voice language: {safe_det}">'
+                        f'<span class="bg-composer-chip-dot"></span>'
+                        f'<span class="bg-composer-chip-text">Voice: {safe_det}</span>'
+                        f'</span>'
+                    )
                 else:
                     raw_t = st.session_state.topic_name
-                    short_t = raw_t if len(raw_t) <= 30 else raw_t[:27].rstrip() + "…"
+                    safe_t = html.escape(raw_t)
                     hint_html = (
-                        f'<div class="bg-composer-hint" title="Active deck: {html.escape(raw_t)}">'
-                        f'Deck: <strong>{html.escape(short_t)}</strong>'
-                        f'</div>'
+                        f'<span class="bg-composer-chip" title="Active deck: {safe_t}">'
+                        f'<span class="bg-composer-chip-dot"></span>'
+                        f'<span class="bg-composer-chip-text">Deck: <strong>{safe_t}</strong></span>'
+                        f'</span>'
                     )
                 st.markdown(hint_html, unsafe_allow_html=True)
 
@@ -2898,7 +3104,10 @@ if page == "showcase":
                     st.error(f"Could not process input: {exc}")
 
         st.markdown(
-            '<div class="bg-composer-foot">Supports PDF (23 languages) · TXT · MD · CSV · Voice · Paste notes</div>',
+            '<div class="bg-composer-foot">'
+            '<span>PDF (23 languages) · TXT · MD · CSV · Voice (in + Attach) · Paste notes</span>'
+            '<span class="bg-composer-kbd-wrap"><span class="bg-composer-kbd">Enter</span> to apply · <span class="bg-composer-kbd">Run →</span> to launch</span>'
+            '</div>',
             unsafe_allow_html=True,
         )
 
