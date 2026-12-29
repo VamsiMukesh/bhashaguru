@@ -18,6 +18,7 @@ Reading notes passively creates the *illusion* of knowing. BhashaGuru turns pass
 
 - **Home Page & 60s Viva Demo** — One-click **`Try a 60s Viva Demo`** launches a starter deck straight into Viva Boss with no login required, paired with an animated pipeline overview and multi-input command bar (PDF, TXT/MD/CSV, pasted notes, or voice).
 - **Study Hub** — 15 built-in starter packs (45 flashcards), Document AI PDF parsing (up to 20 pages / 25 MB), custom note paste, **Audio Cheat-Sheet** generation with Bulbul v4 Flash playback, and optional **Content Studio Dubbing** to localize the spoken TL;DR into another Indian language.
+- **Multilingual Document Summarizer & Interactive Mind Maps** — Turn any PDF, note, or topic directly from the composer into a structured study summary (TL;DR, key points, glossary terms, recall prompts, optional TTS audio) or a self-contained obsidian-glass SVG mind map with collapsible mobile tree, outline view, and `.svg`/`.md` downloads across 23 languages.
 - **Teach Chintu (Feynman Reverse Tutor)** — Explain concepts by text or voice to fix a confused junior's misconception, graded by Sarvam Prism.
 - **Viva Boss** — Oral defense across Warm-up, Standard, and Boss tiers with 3 HP and a calibrated Bluff-o-Meter.
 - **Vibe Studio** — Ask any doubt through 4 selectable teaching personas, including side-by-side 2-persona comparison.

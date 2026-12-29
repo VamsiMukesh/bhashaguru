@@ -145,6 +145,369 @@ def get_lang_info(language_key: str) -> dict:
     return TUTOR_LANGUAGES.get(language_key, TUTOR_LANGUAGES["Telugu+English"])
 
 
+# Unified output language registry for Summarize & Mind Map (11 full-stack + 12 Translate/OCR langs)
+SUMMARY_LANGUAGE_CODES: list[str] = list(INPUT_LANGUAGES.keys())
+TTS_SUPPORTED_CODES: set[str] = {v["code"] for v in TUTOR_LANGUAGES.values()}
+_CODE_TO_TUTOR_KEY: dict[str, str] = {v["code"]: k for k, v in TUTOR_LANGUAGES.items()}
+
+
+def get_output_lang_meta(code_or_key: str) -> dict:
+    """Resolves a language code (e.g. 'te-IN') or tutor key (e.g. 'Telugu+English') into metadata."""
+    if code_or_key in TUTOR_LANGUAGES:
+        info = TUTOR_LANGUAGES[code_or_key]
+        return {
+            "code": info["code"],
+            "label": INPUT_LANGUAGES.get(info["code"], info["label"]),
+            "short": info["short"],
+            "script_hint": info["script_hint"],
+            "supports_tts": True,
+            "tutor_key": code_or_key,
+        }
+    code = code_or_key if code_or_key in INPUT_LANGUAGES else "en-IN"
+    tutor_key = _CODE_TO_TUTOR_KEY.get(code)
+    if tutor_key:
+        info = TUTOR_LANGUAGES[tutor_key]
+        return {
+            "code": code,
+            "label": INPUT_LANGUAGES[code],
+            "short": info["short"],
+            "script_hint": info["script_hint"],
+            "supports_tts": True,
+            "tutor_key": tutor_key,
+        }
+    lang_label = INPUT_LANGUAGES[code]
+    lang_name = lang_label.split("·")[0].split("(")[0].strip()
+    return {
+        "code": code,
+        "label": lang_label,
+        "short": lang_name,
+        "script_hint": f"clear, natural {lang_name} using its native script (keep technical acronyms/code terms in English)",
+        "supports_tts": False,
+        "tutor_key": None,
+    }
+
+
+def translate_text(
+    text: str,
+    target_language_code: str,
+    source_language_code: str = "en-IN",
+    mode: str = "modern-colloquial",
+) -> str:
+    """Translates text using Sarvam Mayura v1 (11 core langs) or Sarvam Translate v1 (23 langs)."""
+    cleaned = (text or "").strip()
+    if not cleaned or target_language_code == source_language_code:
+        return cleaned
+    if target_language_code not in INPUT_LANGUAGES:
+        return cleaned
+    model = "mayura:v1" if target_language_code in TTS_SUPPORTED_CODES else "sarvam-translate:v1"
+
+    def _call():
+        client = get_client()
+        kwargs: dict = {
+            "input": cleaned[:1900],
+            "source_language_code": source_language_code,
+            "target_language_code": target_language_code,
+            "model": model,
+        }
+        if model == "mayura:v1":
+            kwargs["mode"] = mode
+        resp = client.text.translate(**kwargs)
+        return (getattr(resp, "translated_text", None) or "").strip() or cleaned
+
+    try:
+        return _retry(_call, attempts=2, base_delay=1.0)
+    except Exception:
+        return cleaned
+
+
+MAX_SUMMARY_INPUT_CHARS = 10_000
+MAX_MINDMAP_INPUT_CHARS = 9_000
+MINDMAP_BRANCH_COLORS = ["orange", "cyan", "emerald", "amber", "violet", "rose"]
+
+
+def _extract_json_object(raw: str) -> dict | None:
+    """Strips markdown fences and parses the first JSON object found, returning None on failure."""
+    cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", (raw or "").strip(), flags=re.IGNORECASE)
+    match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+    candidate = match.group(0) if match else cleaned
+    try:
+        parsed = json.loads(candidate)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
+def _prepare_doc_excerpt(text: str, max_chars: int) -> tuple[str, bool]:
+    """Safely truncates very long documents at a paragraph/sentence boundary."""
+    src = (text or "").strip()
+    if len(src) <= max_chars:
+        return src, False
+    head = src[:max_chars]
+    cut = max(head.rfind("\n\n"), head.rfind(". "), head.rfind("\n"))
+    if cut > int(max_chars * 0.7):
+        head = head[: cut + 1]
+    return head.strip(), True
+
+
+def _build_fallback_summary(text: str, meta: dict, truncated: bool, raw: str = "") -> dict:
+    """Deterministic fallback summary when model JSON cannot be parsed."""
+    source_lines = [
+        ln.strip(" #-*•\t")
+        for ln in (raw or text).splitlines()
+        if ln.strip() and len(ln.strip()) > 12
+    ]
+    title = (source_lines[0][:68] if source_lines else "Document Summary").strip()
+    sentences = [
+        s.strip()
+        for s in re.split(r"(?<=[.!?।])\s+", (raw or text).replace("\n", " "))
+        if len(s.strip()) > 15
+    ]
+    tldr = " ".join(sentences[:3])[:420] if sentences else (text[:300] or "Summary generated from notes.")
+    key_points = [ln[:180] for ln in source_lines[:6]] or [tldr]
+    raw_terms = [t.strip() for t in extract_quick_keyterms(text, limit=5).split(",") if t.strip()]
+    key_terms = [{"term": t, "definition": "Key concept referenced in your notes."} for t in raw_terms]
+    return {
+        "title": title,
+        "tldr": tldr,
+        "key_points": key_points,
+        "key_terms": key_terms,
+        "revision_questions": [
+            f"What is the main takeaway of {title}?",
+            "Which key concept here is easiest to confuse with something else?",
+        ],
+        "language_code": meta["code"],
+        "language_label": meta["label"],
+        "language_short": meta["short"],
+        "supports_tts": meta["supports_tts"],
+        "truncated": truncated,
+        "fallback_used": True,
+    }
+
+
+def summarize_content(
+    text: str,
+    target_language: str = "en-IN",
+    style: str = "exam_notes",
+    title_hint: str = "",
+) -> dict:
+    """Produces a structured multilingual study summary via Sarvam-105B (with safe truncation & fallback)."""
+    if not (text or "").strip():
+        raise ValueError("Provide text or attach a readable document before summarizing.")
+
+    meta = get_output_lang_meta(target_language)
+    excerpt, truncated = _prepare_doc_excerpt(text, MAX_SUMMARY_INPUT_CHARS)
+    style_note = (
+        "concise, high-yield exam revision notes"
+        if style == "exam_notes"
+        else "clear, structured executive study summary"
+    )
+    system_prompt = (
+        f"You are BhashaGuru, a sovereign Indian-language study studio. "
+        f"Return ONLY valid JSON (no markdown fences, no commentary) formatted as {style_note} "
+        f"written in {meta['script_hint']}:\n"
+        '{\n'
+        '  "title": "concise heading (4-8 words)",\n'
+        '  "tldr": "2-3 crisp sentences capturing the core message",\n'
+        '  "key_points": ["5 to 8 scannable one-line takeaways"],\n'
+        '  "key_terms": [{"term": "short term", "definition": "1-line plain definition"}],\n'
+        '  "revision_questions": ["2 to 3 quick oral-recall prompts"]\n'
+        '}\n'
+        "Rules: 4-6 items in key_terms, keep English technical acronyms intact where natural, "
+        "stay strictly faithful to the provided text."
+    )
+    title_prefix = f"Document title: {title_hint}\n\n" if title_hint else ""
+    user_prompt = f"{title_prefix}Source text:\n{excerpt}"
+    raw = _chat(system_prompt, user_prompt, temperature=0.4, max_tokens=1100)
+
+    parsed = _extract_json_object(raw)
+    if not parsed:
+        return _build_fallback_summary(excerpt, meta, truncated, raw=raw)
+
+    title = str(parsed.get("title") or title_hint or "Document Summary").strip()[:100]
+    tldr = str(parsed.get("tldr") or "").strip()
+
+    kp_raw = parsed.get("key_points", [])
+    key_points = [str(p).strip(" -•") for p in kp_raw if str(p).strip()][:8] if isinstance(kp_raw, list) else []
+
+    kt_raw = parsed.get("key_terms", [])
+    key_terms: list[dict[str, str]] = []
+    if isinstance(kt_raw, list):
+        for item in kt_raw[:6]:
+            if isinstance(item, dict):
+                term = str(item.get("term", "")).strip()
+                defn = str(item.get("definition", "")).strip()
+                if term:
+                    key_terms.append({"term": term[:60], "definition": defn[:220]})
+            elif isinstance(item, str) and item.strip():
+                key_terms.append({"term": item.strip()[:60], "definition": ""})
+
+    rq_raw = parsed.get("revision_questions", [])
+    rev_qs = [str(q).strip() for q in rq_raw if str(q).strip()][:3] if isinstance(rq_raw, list) else []
+
+    if not tldr and not key_points:
+        return _build_fallback_summary(excerpt, meta, truncated, raw=raw)
+
+    return {
+        "title": title,
+        "tldr": tldr,
+        "key_points": key_points,
+        "key_terms": key_terms,
+        "revision_questions": rev_qs,
+        "language_code": meta["code"],
+        "language_label": meta["label"],
+        "language_short": meta["short"],
+        "supports_tts": meta["supports_tts"],
+        "truncated": truncated,
+        "fallback_used": False,
+    }
+
+
+def _build_fallback_mindmap(text: str, meta: dict, title_hint: str = "", truncated: bool = False) -> dict:
+    """Deterministic hierarchical mind map built from headings/sentences if LLM JSON fails."""
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    root_label = (title_hint or (lines[0].strip(" #-*") if lines else "Study Topic"))[:42].strip()
+    branches: list[dict] = []
+    cur_branch: dict | None = None
+
+    for ln in lines:
+        is_heading = ln.startswith("#") or (len(ln) < 55 and ln.endswith(":"))
+        cleaned = re.sub(r"^[#*•\-\d.\)\s]+", "", ln).rstrip(":").strip()
+        if not cleaned:
+            continue
+        if is_heading and len(branches) < 6:
+            color = MINDMAP_BRANCH_COLORS[len(branches) % len(MINDMAP_BRANCH_COLORS)]
+            cur_branch = {"label": " ".join(cleaned.split()[:5]), "note": cleaned[:110], "color": color, "children": []}
+            branches.append(cur_branch)
+        elif cur_branch is not None and len(cur_branch["children"]) < 4:
+            cur_branch["children"].append({"label": " ".join(cleaned.split()[:5]), "note": cleaned[:120]})
+
+    if len(branches) < 2:
+        sentences = [
+            s.strip()
+            for s in re.split(r"(?<=[.!?।])\s+", (text or "").replace("\n", " "))
+            if len(s.strip()) > 16
+        ]
+        branches = []
+        chunk_size = max(1, min(3, max(1, len(sentences) // 4)))
+        for idx in range(0, min(len(sentences), 12), chunk_size):
+            if len(branches) >= 5:
+                break
+            group = sentences[idx : idx + chunk_size]
+            color = MINDMAP_BRANCH_COLORS[len(branches) % len(MINDMAP_BRANCH_COLORS)]
+            lead = " ".join(group[0].split()[:4]) or f"Concept {len(branches) + 1}"
+            children = [
+                {"label": " ".join(s.split()[:5]), "note": s[:120]}
+                for s in group
+            ]
+            branches.append({"label": lead, "note": group[0][:110], "color": color, "children": children})
+
+    if not branches:
+        branches = [
+            {
+                "label": "Core Idea",
+                "note": "Primary takeaway from your notes.",
+                "color": "orange",
+                "children": [{"label": "Review Notes", "note": (text or "No extra details found.")[:120]}],
+            }
+        ]
+
+    return {
+        "root": {"label": root_label, "note": f"Key structure in {meta['short']}"},
+        "branches": branches[:6],
+        "language_code": meta["code"],
+        "language_label": meta["label"],
+        "language_short": meta["short"],
+        "supports_tts": meta["supports_tts"],
+        "truncated": truncated,
+        "fallback_used": True,
+    }
+
+
+def generate_mindmap(
+    text: str,
+    target_language: str = "en-IN",
+    title_hint: str = "",
+) -> dict:
+    """Generates a strict JSON mind-map hierarchy via Sarvam-105B with deterministic fallback tree."""
+    if not (text or "").strip():
+        raise ValueError("Provide text or attach a readable document before building a mind map.")
+
+    meta = get_output_lang_meta(target_language)
+    excerpt, truncated = _prepare_doc_excerpt(text, MAX_MINDMAP_INPUT_CHARS)
+    system_prompt = (
+        f"You are BhashaGuru, creating a clean visual mind map in {meta['script_hint']}. "
+        "Return ONLY valid JSON (no markdown fences, no prose) matching this exact schema:\n"
+        '{\n'
+        '  "root": {"label": "2-4 words", "note": "short 1-line summary"},\n'
+        '  "branches": [\n'
+        '    {\n'
+        '      "label": "2-4 words",\n'
+        '      "note": "short 1-line explanation",\n'
+        '      "color": "orange|cyan|emerald|amber|violet|rose",\n'
+        '      "children": [\n'
+        '        {"label": "2-5 words", "note": "1-line concept explanation"}\n'
+        '      ]\n'
+        '    }\n'
+        '  ]\n'
+        '}\n'
+        "Rules: 4 to 6 branches, 2 to 4 children per branch, distinct color per branch, "
+        "keep every label ultra-short (2-5 words) so nodes never clip."
+    )
+    title_prefix = f"Topic title: {title_hint}\n\n" if title_hint else ""
+    user_prompt = f"{title_prefix}Source text:\n{excerpt}"
+    raw = _chat(system_prompt, user_prompt, temperature=0.35, max_tokens=1100)
+
+    parsed = _extract_json_object(raw)
+    if not parsed:
+        return _build_fallback_mindmap(excerpt, meta, title_hint=title_hint, truncated=truncated)
+
+    raw_root = parsed.get("root")
+    if isinstance(raw_root, dict):
+        root_label = str(raw_root.get("label") or title_hint or "Study Topic").strip()[:46]
+        root_note = str(raw_root.get("note") or "").strip()[:160]
+    else:
+        root_label = str(raw_root or title_hint or "Study Topic").strip()[:46]
+        root_note = ""
+
+    raw_branches = parsed.get("branches")
+    branches: list[dict] = []
+    if isinstance(raw_branches, list):
+        for idx, b in enumerate(raw_branches[:6]):
+            if not isinstance(b, dict):
+                continue
+            b_label = str(b.get("label") or "").strip()[:40]
+            if not b_label:
+                continue
+            b_note = str(b.get("note") or "").strip()[:160]
+            raw_color = str(b.get("color") or "").strip().lower()
+            color = raw_color if raw_color in MINDMAP_BRANCH_COLORS else MINDMAP_BRANCH_COLORS[idx % len(MINDMAP_BRANCH_COLORS)]
+            children: list[dict] = []
+            raw_children = b.get("children", [])
+            if isinstance(raw_children, list):
+                for ch in raw_children[:4]:
+                    if isinstance(ch, dict):
+                        c_lbl = str(ch.get("label") or "").strip()[:42]
+                        if c_lbl:
+                            children.append({"label": c_lbl, "note": str(ch.get("note") or "").strip()[:160]})
+                    elif isinstance(ch, str) and ch.strip():
+                        children.append({"label": ch.strip()[:42], "note": ""})
+            branches.append({"label": b_label, "note": b_note, "color": color, "children": children})
+
+    if not branches:
+        return _build_fallback_mindmap(excerpt, meta, title_hint=title_hint, truncated=truncated)
+
+    return {
+        "root": {"label": root_label, "note": root_note},
+        "branches": branches,
+        "language_code": meta["code"],
+        "language_label": meta["label"],
+        "language_short": meta["short"],
+        "supports_tts": meta["supports_tts"],
+        "truncated": truncated,
+        "fallback_used": False,
+    }
+
+
 PERSONAS = {
     "Tea-Stall Buddy": {
         "icon": "☕",

@@ -4,11 +4,13 @@ import tempfile
 import uuid
 from pathlib import Path
 import streamlit as st
+import streamlit.components.v1 as components
 from bhashaguru_core import (
     DUBBING_TARGET_LANGS,
     INPUT_LANGUAGES,
     PERSONAS,
     STARTER_PACKS,
+    SUMMARY_LANGUAGE_CODES,
     TUTOR_LANGUAGES,
     ask_persona_tutor,
     build_markdown_export,
@@ -17,15 +19,19 @@ from bhashaguru_core import (
     extract_quick_keyterms,
     generate_challenge,
     generate_hint,
+    generate_mindmap,
     generate_study_kit,
     get_lang_info,
+    get_output_lang_meta,
     load_progress,
     parse_pdf_to_markdown,
     react_as_character,
     save_progress,
     speak_reply_bytes,
+    summarize_content,
     transcribe_voice,
 )
+from mindmap_view import mindmap_to_markdown, mindmap_to_svg, render_mindmap_html
 from starter_packs import get_categories
 from hero_pipeline import render_hero_pipeline
 
@@ -56,6 +62,8 @@ NEXT_CTA = {
 }
 OUTPUT_MODES = [
     "Audio Cheat-Sheet",
+    "Summarize",
+    "Mind Map",
     "Teach Chintu",
     "Viva Boss",
     "Vibe Studio",
@@ -66,14 +74,15 @@ LIVE_FEATURE_CHIPS = [
     "Teach Chintu",
     "Viva Boss Fight",
     "Audio Cheat-Sheet",
+    "Multilingual Summarize",
+    "Interactive Mind Maps",
     "Vibe Studio",
     "Weak-Spots Deck",
     "Flashcards",
+    "Content Studio Dubbing",
 ]
 PLANNED_FEATURE_CHIPS = [
-    "Mind Maps",
     "Quiz Arena",
-    "23-Lang Translate",
     "YouTube Links",
     "Web Article URLs",
     "Handwritten Images",
@@ -1318,9 +1327,13 @@ ephemeral_defaults = {
     "viva_q_audio": None,
     "hub_upload_nonce": 0,
     "composer_mode": "Audio Cheat-Sheet",
+    "composer_out_lang": "",
     "composer_title": "",
     "composer_detected": "",
     "composer_upload_nonce": 0,
+    "summary_result": None,
+    "summary_audio": None,
+    "mindmap_result": None,
     "chintu_prompt": "",
     "chintu_hint": "",
     "chintu_ans_box": "",
@@ -1694,22 +1707,67 @@ def extract_uploaded_doc(uploaded_file) -> tuple[str, str]:
     return clean_title or safe_name, raw_txt
 
 
-def handle_composer_action(output_mode: str, raw_text: str, uploaded_file, custom_title: str) -> None:
+def set_composer_mode(mode_name: str):
+    if mode_name in OUTPUT_MODES:
+        st.session_state.composer_mode = mode_name
+        st.session_state["composer_mode_select"] = mode_name
+
+
+def summary_to_markdown(summary: dict) -> str:
+    lines = [f"# {summary.get('title', 'Document Summary')}"]
+    lang_lbl = summary.get("language_short") or summary.get("language_code", "")
+    if lang_lbl:
+        lines.append(f"*Language: {lang_lbl}*")
+    lines.append("")
+    if summary.get("tldr"):
+        lines.extend(["## TL;DR", str(summary["tldr"]), ""])
+    if summary.get("key_points"):
+        lines.append("## Key Points")
+        for pt in summary["key_points"]:
+            lines.append(f"- {pt}")
+        lines.append("")
+    if summary.get("key_terms"):
+        lines.append("## Key Terms")
+        for item in summary["key_terms"]:
+            term = item.get("term", "") if isinstance(item, dict) else str(item)
+            defn = item.get("definition", "") if isinstance(item, dict) else ""
+            lines.append(f"- **{term}**" + (f": {defn}" if defn else ""))
+        lines.append("")
+    if summary.get("revision_questions"):
+        lines.append("## Quick Recall Prompts")
+        for q in summary["revision_questions"]:
+            lines.append(f"- {q}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def handle_composer_action(
+    output_mode: str,
+    raw_text: str,
+    uploaded_file,
+    custom_title: str,
+    target_lang_code: str | None = None,
+) -> None:
     active_lang = get_lang_info(st.session_state.language)
+    out_lang_code = target_lang_code or st.session_state.composer_out_lang or active_lang["code"]
+    out_meta = get_output_lang_meta(out_lang_code)
     cleaned_text = (raw_text or "").strip()
     vibe_question = ""
 
     if uploaded_file is not None:
         safe_upload = Path(uploaded_file.name).name
-        with st.spinner(f"Reading {safe_upload}..."):
+        with st.status(f"Processing {safe_upload}...", expanded=True) as status:
+            st.write("1/2 · Extracting document text (Sarvam Document AI / local parser)...")
             inferred_title, content = extract_uploaded_doc(uploaded_file)
-        if not content.strip():
-            st.error("That file appears empty or unreadable. Try another PDF, TXT, MD, or CSV.")
-            return
-        apply_topic(custom_title.strip() or inferred_title, content, extract_quick_keyterms(content))
-        if output_mode == "Vibe Studio" and cleaned_text:
-            vibe_question = cleaned_text
-        st.session_state.composer_upload_nonce += 1
+            if not content.strip():
+                status.update(label="Empty or unreadable file", state="error", expanded=False)
+                st.error("That file appears empty or unreadable. Try another PDF, TXT, MD, or CSV.")
+                return
+            apply_topic(custom_title.strip() or inferred_title, content, extract_quick_keyterms(content))
+            if output_mode == "Vibe Studio" and cleaned_text:
+                vibe_question = cleaned_text
+            st.session_state.composer_upload_nonce += 1
+            status.update(label=f"Loaded {safe_upload}", state="complete", expanded=False)
 
     elif cleaned_text:
         if output_mode == "Vibe Studio" and len(cleaned_text) < 160 and "\n" not in cleaned_text:
@@ -1732,12 +1790,45 @@ def handle_composer_action(output_mode: str, raw_text: str, uploaded_file, custo
                 )
                 apply_topic(topic_title, prompt_notes, extract_quick_keyterms(cleaned_text))
 
+    elif output_mode in ("Summarize", "Mind Map") and not (st.session_state.notes or "").strip():
+        st.warning("Paste notes, enter a topic, or attach a document first.")
+        return
+
     st.session_state.composer_prefill = ""
     st.session_state.composer_title = ""
     st.session_state.pop("composer_title_input", None)
     st.session_state.composer_detected = ""
 
-    if output_mode == "Progress & Deck":
+    if output_mode == "Summarize":
+        with st.status(f"Summarizing in {out_meta['short']}...", expanded=True) as status:
+            st.write(f"Generating structured summary in {out_meta['short']} (Sarvam-105B)...")
+            result = summarize_content(
+                st.session_state.notes,
+                target_language=out_meta["code"],
+                style="exam_notes",
+                title_hint=st.session_state.topic_name,
+            )
+            st.session_state.summary_result = result
+            st.session_state.summary_audio = None
+            status.update(label="Summary ready!", state="complete", expanded=False)
+        st.session_state.nav_id = "summary"
+        st.rerun()
+
+    elif output_mode == "Mind Map":
+        with st.status(f"Building Mind Map in {out_meta['short']}...", expanded=True) as status:
+            st.write(f"Extracting concept hierarchy in {out_meta['short']} (Sarvam-105B)...")
+            mm = generate_mindmap(
+                st.session_state.notes,
+                target_language=out_meta["code"],
+                title_hint=st.session_state.topic_name,
+            )
+            st.write("Rendering interactive SVG mind map...")
+            st.session_state.mindmap_result = mm
+            status.update(label="Mind Map ready!", state="complete", expanded=False)
+        st.session_state.nav_id = "mindmap"
+        st.rerun()
+
+    elif output_mode == "Progress & Deck":
         st.session_state.nav_id = "deck"
         st.rerun()
 
@@ -1842,6 +1933,8 @@ def render_voice_popover(label: str = "Voice & Language"):
         )
         if new_lang != st.session_state.language:
             st.session_state.language = new_lang
+            st.session_state.composer_out_lang = TUTOR_LANGUAGES[new_lang]["code"]
+            st.session_state.pop("composer_out_lang_select", None)
             persist()
             st.rerun()
 
@@ -2607,6 +2700,45 @@ if page == "showcase":
             background: #34d399;
         }
 
+        /* Compact Output Language + Quick-Action Row inside composer */
+        .st-key-composer_extras_row [data-testid="stHorizontalBlock"] {
+            padding: 8px 14px 10px 14px !important;
+            border-top: 1px solid rgba(255, 255, 255, 0.05) !important;
+            gap: 8px !important;
+            align-items: center !important;
+        }
+        section[data-testid="stMain"] .st-key-composer_quick_pills button,
+        section[data-testid="stMain"] .st-key-composer_quick_pills button[data-testid^="stBaseButton"] {
+            height: 30px !important;
+            min-height: 30px !important;
+            padding: 0 10px !important;
+            border-radius: 999px !important;
+            font-size: 0.74rem !important;
+            background: rgba(255, 255, 255, 0.05) !important;
+            border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            color: #cbd5e1 !important;
+            white-space: nowrap !important;
+        }
+        section[data-testid="stMain"] .st-key-composer_quick_pills button[kind="primary"],
+        section[data-testid="stMain"] .st-key-composer_quick_pills button[data-testid="stBaseButton-primary"] {
+            background: rgba(240, 120, 69, 0.18) !important;
+            border-color: rgba(240, 120, 69, 0.55) !important;
+            color: #fdba74 !important;
+        }
+        section[data-testid="stMain"] .st-key-composer_quick_pills button p {
+            font-size: 0.74rem !important;
+            margin: 0 !important;
+            white-space: nowrap !important;
+        }
+        .bg-composer-extra-lbl {
+            font-family: "IBM Plex Mono", "Cascadia Mono", monospace;
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            color: #94a3b8;
+            white-space: nowrap;
+        }
+
         /* Footer caption */
         .bg-composer-foot {
             display: flex;
@@ -2873,6 +3005,16 @@ if page == "showcase":
                 line-height: 1.45 !important;
                 padding: 0 0.25rem !important;
             }
+            section[data-testid="stMain"] .st-key-composer_quick_pills button,
+            section[data-testid="stMain"] .st-key-composer_quick_pills button[data-testid^="stBaseButton"] {
+                min-height: 44px !important;
+                height: auto !important;
+                border-radius: 10px !important;
+                width: 100% !important;
+            }
+            .st-key-composer_extras_row [data-testid="stHorizontalBlock"] {
+                padding: 8px 12px 10px 12px !important;
+            }
             .bg-composer-kbd-wrap {
                 display: none !important;
             }
@@ -3095,11 +3237,72 @@ if page == "showcase":
                 with st.container(key="composer_send_wrap"):
                     send_clicked = st.button("Run →", key="composer_go", type="primary", width="stretch")
 
+            show_doc_extras = (uploaded_doc is not None) or (out_mode in ("Summarize", "Mind Map"))
+            selected_out_lang = st.session_state.composer_out_lang or lang_info["code"]
+            if selected_out_lang not in SUMMARY_LANGUAGE_CODES:
+                selected_out_lang = lang_info["code"] if lang_info["code"] in SUMMARY_LANGUAGE_CODES else "en-IN"
+
+            if show_doc_extras:
+                with st.container(key="composer_extras_row"):
+                    if uploaded_doc is not None:
+                        ex_lbl, ex_pills, ex_lang = st.columns([0.9, 2.35, 1.55], vertical_alignment="center")
+                        ex_lbl.markdown('<div class="bg-composer-extra-lbl">Quick action</div>', unsafe_allow_html=True)
+                        with ex_pills:
+                            with st.container(key="composer_quick_pills"):
+                                qp1, qp2, qp3 = st.columns(3, gap="small")
+                                qp1.button(
+                                    "Summarize",
+                                    key="qp_sum",
+                                    type="primary" if out_mode == "Summarize" else "secondary",
+                                    on_click=set_composer_mode,
+                                    args=("Summarize",),
+                                    width="stretch",
+                                )
+                                qp2.button(
+                                    "Mind Map",
+                                    key="qp_mm",
+                                    type="primary" if out_mode == "Mind Map" else "secondary",
+                                    on_click=set_composer_mode,
+                                    args=("Mind Map",),
+                                    width="stretch",
+                                )
+                                qp3.button(
+                                    "Cheat-Sheet",
+                                    key="qp_kit",
+                                    type="primary" if out_mode == "Audio Cheat-Sheet" else "secondary",
+                                    on_click=set_composer_mode,
+                                    args=("Audio Cheat-Sheet",),
+                                    width="stretch",
+                                )
+                    else:
+                        ex_lbl, ex_lang = st.columns([1.4, 1.8], vertical_alignment="center")
+                        ex_lbl.markdown(
+                            f'<div class="bg-composer-extra-lbl">Output language for {html.escape(out_mode)}</div>',
+                            unsafe_allow_html=True,
+                        )
+                    with ex_lang:
+                        picked_out_lang = st.selectbox(
+                            "Output Language",
+                            SUMMARY_LANGUAGE_CODES,
+                            index=SUMMARY_LANGUAGE_CODES.index(selected_out_lang),
+                            format_func=lambda c: INPUT_LANGUAGES[c],
+                            label_visibility="collapsed",
+                            key="composer_out_lang_select",
+                        )
+                        st.session_state.composer_out_lang = picked_out_lang
+                        selected_out_lang = picked_out_lang
+
             if send_clicked:
                 if not (composer_prompt or "").strip() and uploaded_doc is None and out_mode != "Progress & Deck":
                     st.toast(f"Using active deck: {st.session_state.topic_name}")
                 try:
-                    handle_composer_action(out_mode, composer_prompt, uploaded_doc, st.session_state.composer_title)
+                    handle_composer_action(
+                        out_mode,
+                        composer_prompt,
+                        uploaded_doc,
+                        st.session_state.composer_title,
+                        target_lang_code=selected_out_lang,
+                    )
                 except Exception as exc:
                     st.error(f"Could not process input: {exc}")
 
@@ -4300,3 +4503,228 @@ elif page == "deck":
                         st.rerun()
 
     render_page_stepper("deck")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 6. DOCUMENT SUMMARY VIEW (multilingual structured study notes)
+# ══════════════════════════════════════════════════════════════════════════════
+elif page == "summary":
+    summary = st.session_state.summary_result
+    st.markdown(
+        f'<div style="margin:0.1rem 0 0.25rem 0;">'
+        f'<div class="bg-step">Summary · Multilingual Study Notes</div>'
+        f'<h1 style="margin:0;font-size:1.85rem;">{html.escape((summary or {}).get("title") or st.session_state.topic_name)}</h1>'
+        f'<p style="margin:0.2rem 0 0 0;color:#9ba1b0;font-size:0.88rem;">Structured TL;DR, key points, glossary terms, and quick recall prompts.</p>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+    if not summary:
+        with st.container(border=True):
+            st.info("No summary generated yet. Choose **Summarize** from the Home composer or click below to summarize your active deck.")
+            if st.button("Summarize Active Deck", icon=":material/summarize:", type="primary", key="sum_gen_empty"):
+                try:
+                    with st.status("Generating summary...", expanded=True) as status:
+                        target_c = st.session_state.composer_out_lang or lang_info["code"]
+                        st.session_state.summary_result = summarize_content(
+                            st.session_state.notes, target_language=target_c, title_hint=st.session_state.topic_name
+                        )
+                        st.session_state.summary_audio = None
+                        status.update(label="Summary ready!", state="complete", expanded=False)
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not summarize: {exc}")
+    else:
+        sum_lang_code = summary.get("language_code", "en-IN")
+        sum_lang_short = summary.get("language_short", sum_lang_code)
+        sum_supports_tts = bool(summary.get("supports_tts"))
+        if summary.get("truncated"):
+            st.info("Long document note: summary covers the first ~10,000 characters to stay within model context limits.")
+        if summary.get("fallback_used"):
+            st.caption("Showing clean fallback formatting because the model returned non-standard JSON.")
+
+        st.markdown(
+            f'<div class="bg-chip-row">'
+            f'<span class="bg-chip" style="border-color:rgba(240,120,69,0.45);color:#fdba74;">{html.escape(sum_lang_short)} ({html.escape(sum_lang_code)})</span>'
+            f'<span class="bg-chip">Sarvam-105B</span>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+        st.write("")
+
+        with st.container(border=True):
+            st.markdown('<div class="bg-step">TL;DR</div>', unsafe_allow_html=True)
+            st.write(summary.get("tldr", ""))
+
+            ac1, ac2, ac3 = st.columns(3, gap="small")
+            sum_md = summary_to_markdown(summary)
+            ac1.download_button(
+                "Download .md",
+                icon=":material/download:",
+                data=sum_md,
+                file_name=f"bhashaguru_summary_{sum_lang_code}.md",
+                mime="text/markdown",
+                type="secondary",
+                key="dl_summary_md",
+                width="stretch",
+            )
+            if ac2.button("Create Mind Map from this", icon=":material/account_tree:", type="primary", key="sum_to_mm", width="stretch"):
+                try:
+                    with st.status(f"Building Mind Map in {sum_lang_short}...", expanded=True) as status:
+                        st.session_state.mindmap_result = generate_mindmap(
+                            st.session_state.notes, target_language=sum_lang_code, title_hint=summary.get("title") or st.session_state.topic_name
+                        )
+                        status.update(label="Mind Map ready!", state="complete", expanded=False)
+                    st.session_state.nav_id = "mindmap"
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not generate Mind Map: {exc}")
+
+            if sum_supports_tts:
+                if ac3.button(f"Listen in {sum_lang_short}", icon=":material/volume_up:", type="secondary", key="sum_tts_btn", width="stretch"):
+                    spoken_src = summary.get("tldr", "")
+                    if summary.get("key_points"):
+                        spoken_src += " " + " ".join(summary["key_points"][:3])
+                    try:
+                        with st.spinner(f"Synthesizing {sum_lang_short} audio (Bulbul v4 Flash)..."):
+                            st.session_state.summary_audio = speak_reply_bytes(
+                                text=spoken_src[:1800],
+                                language_code=sum_lang_code,
+                                speaker=st.session_state.speaker_id.strip() or None,
+                                pace=st.session_state.pace,
+                                temperature=st.session_state.voice_temp,
+                            )
+                    except Exception as exc:
+                        st.error(f"Audio playback skipped: {exc}")
+            else:
+                ac3.button("Listen (11 voice langs)", disabled=True, key="sum_tts_na", width="stretch")
+                st.caption(f"Voice playback via Bulbul v4 Flash supports the 11 core languages; text summary is available in {sum_lang_short}.")
+
+            if st.session_state.summary_audio:
+                st.caption(f"SPOKEN SUMMARY · Bulbul v4 Flash ({sum_lang_short})")
+                play_wav(st.session_state.summary_audio)
+
+        st.write("")
+        sl, sr = st.columns([1.25, 1], gap="medium")
+        with sl:
+            with st.container(border=True):
+                st.markdown('<div class="bg-step">Key Points</div>', unsafe_allow_html=True)
+                for pt in summary.get("key_points", []):
+                    st.markdown(f"— {pt}")
+        with sr:
+            with st.container(border=True):
+                st.markdown('<div class="bg-step">Key Terms</div>', unsafe_allow_html=True)
+                terms = summary.get("key_terms", [])
+                if terms:
+                    for item in terms:
+                        term = item.get("term", "") if isinstance(item, dict) else str(item)
+                        defn = item.get("definition", "") if isinstance(item, dict) else ""
+                        st.markdown(f"**{term}**" + (f" — {defn}" if defn else ""))
+                else:
+                    st.caption("No key terms extracted.")
+
+        if summary.get("revision_questions"):
+            st.write("")
+            with st.container(border=True):
+                st.markdown('<div class="bg-step">Quick Recall Prompts</div>', unsafe_allow_html=True)
+                for qi, qtxt in enumerate(summary["revision_questions"], 1):
+                    st.markdown(f"**{qi}.** {qtxt}")
+
+    st.write("")
+    nav_b1, nav_b2 = st.columns(2, gap="small")
+    nav_b1.button("← Back to Home Page", type="secondary", on_click=go_to, args=("showcase",), width="stretch", key="sum_back_home")
+    nav_b2.button("Practice in Study Hub →", type="secondary", on_click=go_to, args=("hub",), width="stretch", key="sum_to_hub")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 7. INTERACTIVE MIND MAP VIEW (pure HTML/CSS/SVG + Markdown/SVG exports)
+# ══════════════════════════════════════════════════════════════════════════════
+elif page == "mindmap":
+    mm = st.session_state.mindmap_result
+    mm_root = ((mm or {}).get("root") or {}).get("label") or st.session_state.topic_name
+    st.markdown(
+        f'<div style="margin:0.1rem 0 0.25rem 0;">'
+        f'<div class="bg-step">Mind Map · Interactive Concept Tree</div>'
+        f'<h1 style="margin:0;font-size:1.85rem;">{html.escape(mm_root)}</h1>'
+        f'<p style="margin:0.2rem 0 0 0;color:#9ba1b0;font-size:0.88rem;">Click any branch to expand/collapse or inspect details. Automatically switches to a vertical tree on mobile.</p>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+    if not mm:
+        with st.container(border=True):
+            st.info("No mind map generated yet. Choose **Mind Map** from the Home composer or click below to map your active deck.")
+            if st.button("Generate Mind Map", icon=":material/account_tree:", type="primary", key="mm_gen_empty"):
+                try:
+                    with st.status("Building Mind Map...", expanded=True) as status:
+                        target_c = st.session_state.composer_out_lang or lang_info["code"]
+                        st.session_state.mindmap_result = generate_mindmap(
+                            st.session_state.notes, target_language=target_c, title_hint=st.session_state.topic_name
+                        )
+                        status.update(label="Mind Map ready!", state="complete", expanded=False)
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not generate Mind Map: {exc}")
+    else:
+        mm_lang_code = mm.get("language_code", "en-IN")
+        mm_lang_short = mm.get("language_short", mm_lang_code)
+        if mm.get("truncated"):
+            st.info("Long document note: mind map covers the first ~9,000 characters to keep branches concise.")
+        if mm.get("fallback_used"):
+            st.caption("Showing a deterministic fallback hierarchy built from your headings and sentences.")
+
+        st.markdown(
+            f'<div class="bg-chip-row">'
+            f'<span class="bg-chip" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;">{html.escape(mm_lang_short)} ({html.escape(mm_lang_code)})</span>'
+            f'<span class="bg-chip">{len(mm.get("branches", []))} branches</span>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+        st.write("")
+
+        components.html(render_mindmap_html(mm), height=540, scrolling=False)
+
+        st.write("")
+        mc1, mc2, mc3 = st.columns(3, gap="small")
+        mm_svg = mindmap_to_svg(mm)
+        mm_md = mindmap_to_markdown(mm)
+        mc1.download_button(
+            "Download SVG",
+            icon=":material/image:",
+            data=mm_svg.encode("utf-8"),
+            file_name=f"bhashaguru_mindmap_{mm_lang_code}.svg",
+            mime="image/svg+xml",
+            type="secondary",
+            key="dl_mm_svg",
+            width="stretch",
+        )
+        mc2.download_button(
+            "Download Outline (.md)",
+            icon=":material/download:",
+            data=mm_md.encode("utf-8"),
+            file_name=f"bhashaguru_mindmap_{mm_lang_code}.md",
+            mime="text/markdown",
+            type="secondary",
+            key="dl_mm_md",
+            width="stretch",
+        )
+        if mc3.button(f"Summarize in {mm_lang_short}", icon=":material/summarize:", type="primary", key="mm_to_sum", width="stretch"):
+            try:
+                with st.status(f"Summarizing in {mm_lang_short}...", expanded=True) as status:
+                    st.session_state.summary_result = summarize_content(
+                        st.session_state.notes, target_language=mm_lang_code, title_hint=mm_root
+                    )
+                    st.session_state.summary_audio = None
+                    status.update(label="Summary ready!", state="complete", expanded=False)
+                st.session_state.nav_id = "summary"
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Could not summarize: {exc}")
+
+        with st.expander("View / Copy Outline"):
+            st.markdown(mm_md)
+
+    st.write("")
+    nav_m1, nav_m2 = st.columns(2, gap="small")
+    nav_m1.button("← Back to Home Page", type="secondary", on_click=go_to, args=("showcase",), width="stretch", key="mm_back_home")
+    nav_m2.button("Practice in Study Hub →", type="secondary", on_click=go_to, args=("hub",), width="stretch", key="mm_to_hub")
