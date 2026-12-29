@@ -2267,27 +2267,64 @@ if page == "showcase":
 
         /* Primary Hero Demo CTA + Reassurance Line */
         .st-key-hero_demo_cta {
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: stretch !important;
             width: 100% !important;
             max-width: 340px !important;
-            margin: 10px auto 0 auto !important;
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
+            margin: 12px auto 0 auto !important;
             padding: 0 0.85rem !important;
             text-align: center !important;
             position: relative !important;
             z-index: 26 !important;
             box-sizing: border-box !important;
         }
-        .st-key-hero_demo_cta button,
-        .st-key-hero_demo_cta button[data-testid^="stBaseButton"] {
+        .st-key-hero_demo_cta > [data-testid="stVerticalBlock"],
+        .st-key-hero_demo_cta [data-testid="stVerticalBlock"] {
+            gap: 8px !important;
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
+        }
+        .st-key-hero_demo_cta [data-testid="stElementContainer"],
+        .st-key-hero_demo_cta [data-testid="stMarkdownContainer"] {
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
+            margin: 0 !important;
+        }
+        section[data-testid="stMain"] .st-key-hero_demo_cta button,
+        section[data-testid="stMain"] .st-key-hero_demo_cta button[data-testid^="stBaseButton"] {
             min-height: 44px !important;
             border-radius: 10px !important;
             padding: 0.55rem 1.25rem !important;
+            background: #f07845 !important;
+            border: 1px solid #f07845 !important;
+            color: #0b0f17 !important;
             font-weight: 600 !important;
             font-size: 0.9rem !important;
             box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36) !important;
         }
+        section[data-testid="stMain"] .st-key-hero_demo_cta button:hover,
+        section[data-testid="stMain"] .st-key-hero_demo_cta button[data-testid^="stBaseButton"]:hover {
+            background: #f48a5c !important;
+            border-color: #f48a5c !important;
+        }
+        section[data-testid="stMain"] .st-key-hero_demo_cta button p,
+        section[data-testid="stMain"] .st-key-hero_demo_cta button span,
+        section[data-testid="stMain"] .st-key-hero_demo_cta button svg {
+            color: #0b0f17 !important;
+            fill: #0b0f17 !important;
+        }
         .bg-demo-reassure {
+            position: relative;
+            z-index: 1;
             text-align: center;
-            margin-top: 0.4rem;
+            margin: 0 !important;
+            padding: 0 0 2px 0;
             font-family: "IBM Plex Mono", "Cascadia Mono", monospace;
             font-size: 0.67rem;
             letter-spacing: 0.04em;
@@ -2299,7 +2336,7 @@ if page == "showcase":
         .st-key-hero_composer_shell {
             width: 100% !important;
             max-width: 820px !important;
-            margin: 12px auto 0 auto !important;
+            margin: 14px auto 0 auto !important;
             padding: 0 1.4rem !important;
             position: relative !important;
             z-index: 25 !important;
@@ -2593,7 +2630,7 @@ if page == "showcase":
             /* Mobile single hero composer: clean stacked full-width rows */
             .st-key-hero_composer_shell {
                 padding: 0 0.85rem !important;
-                margin: 10px auto 0 auto !important;
+                margin: 14px auto 0 auto !important;
                 max-width: 100% !important;
                 box-sizing: border-box !important;
             }
