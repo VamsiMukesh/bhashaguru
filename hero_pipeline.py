@@ -160,10 +160,33 @@ HERO_HTML = r"""<!DOCTYPE html>
   }
 
   .hero-sub {
-    font-size: clamp(12.5px, 1.02vw, 13.8px);
+    font-size: clamp(12.5px, 1.02vw, 14px);
     color: var(--text-2);
     margin-top: 10px;
-    line-height: 1.46;
+    line-height: 1.48;
+  }
+
+  .hero-loop-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 12px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: var(--glass-shine);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    color: #e4e7ee;
+  }
+  .hero-loop-arrow {
+    color: var(--accent);
+    font-weight: 600;
   }
 
   .stage[data-size="compact"] .hero-copy h1 { font-size: clamp(1.65rem, 3.05vw, 2.45rem); }
@@ -597,6 +620,13 @@ HERO_HTML = r"""<!DOCTYPE html>
       margin-right: auto;
     }
 
+    .hero-loop-pill {
+      margin-top: 9px;
+      padding: 4px 10px;
+      font-size: 9.8px;
+      gap: 5px;
+    }
+
     .pipeline-wrap {
       width: 100%;
       max-width: 100%;
@@ -750,7 +780,12 @@ HERO_HTML = r"""<!DOCTYPE html>
   <div class="hero-copy">
     <div class="hero-eyebrow">Built on Sarvam AI &nbsp;·&nbsp; 11 Voice Languages &nbsp;·&nbsp; 23 Input Languages</div>
     <h1>Turn passive notes<br/><span>into spoken recall.</span></h1>
-    <p class="hero-sub">Drop a PDF, text file, notes, or voice prompt below to launch any practice mode instantly.</p>
+    <p class="hero-sub">Hear a tough question, explain it out loud in your language, and get bluff-checked in seconds.</p>
+    <div class="hero-loop-pill" aria-label="Core learning loop">
+      <span>Listen</span><span class="hero-loop-arrow" aria-hidden="true">→</span>
+      <span>Explain</span><span class="hero-loop-arrow" aria-hidden="true">→</span>
+      <span>Bluff-check</span>
+    </div>
   </div>
 
   <div class="pipeline-wrap">

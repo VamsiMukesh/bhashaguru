@@ -24,6 +24,22 @@ MAX_MD_EXTRACT_BYTES = 10 * 1024 * 1024    # 10 MB decompressed Markdown cap
 MAX_PERSISTED_NOTES_CHARS = 80_000
 DOC_AI_POLL_TIMEOUT_SEC = 180
 DOC_AI_POLL_INTERVAL_SEC = 3
+DUBBING_POLL_TIMEOUT_SEC = 150
+DUBBING_POLL_INTERVAL_SEC = 4
+DUBBING_TARGET_LANGS = {
+    "hi-IN": "Hindi · हिन्दी",
+    "te-IN": "Telugu · తెలుగు",
+    "ta-IN": "Tamil · தமிழ்",
+    "kn-IN": "Kannada · ಕನ್ನಡ",
+    "ml-IN": "Malayalam · മലയാളം",
+    "bn-IN": "Bengali · বাংলা",
+    "mr-IN": "Marathi · मराठी",
+    "gu-IN": "Gujarati · ગુજરાતી",
+    "pa-IN": "Punjabi · ਪੰਜਾਬੀ",
+    "or-IN": "Odia · ଓଡ଼ିଆ",
+    "as-IN": "Assamese · অসমীয়া",
+    "en-IN": "English (India)",
+}
 
 _CLIENT_CACHE: dict[str, SarvamAI] = {}
 
@@ -655,6 +671,118 @@ def speak_reply(
         return out_path
 
     return _retry(_call)
+
+
+def dub_audio_clip(
+    audio_bytes: bytes,
+    target_language_code: str,
+    source_language_code: str = "auto",
+    job_name: str = "bhashaguru_cheat_sheet",
+) -> bytes:
+    """Localizes a WAV audio clip via Sarvam Content Studio (Dubbing API) and returns dubbed WAV bytes."""
+    if not audio_bytes:
+        raise ValueError("No audio clip available to dub. Generate an Audio Cheat-Sheet first.")
+
+    # Normalize Odia code (Bulbul TTS uses od-IN, Dubbing API expects or-IN)
+    norm_target = "or-IN" if target_language_code == "od-IN" else target_language_code
+    if norm_target not in DUBBING_TARGET_LANGS:
+        raise ValueError(f"Unsupported dubbing target language: {target_language_code}")
+    norm_src = "or-IN" if source_language_code == "od-IN" else (source_language_code or "auto")
+
+    client = get_client()
+    created = client.dubbing.create(
+        source_language_code=norm_src,
+        target_language_codes=[norm_target],
+        export_options=["audio"],
+        job_name=job_name[:60],
+    )
+    job_data = getattr(created, "data", None)
+    job_id = getattr(job_data, "job_id", None)
+    upload_url = getattr(job_data, "upload_url", None)
+    if not job_id or not upload_url:
+        raise RuntimeError("Content Studio did not return a job ID and upload URL.")
+
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".wav", prefix="bg_dub_", delete=False) as tf:
+            tf.write(audio_bytes)
+            tmp_path = tf.name
+        up_resp = client.dubbing.upload(upload_url, tmp_path, content_type="audio/wav", timeout=120.0)
+        if getattr(up_resp, "status_code", 200) >= 400:
+            raise RuntimeError(f"Audio upload to Content Studio failed (HTTP {up_resp.status_code}).")
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+    # sarvamai 0.1.52 has a Pydantic mismatch on DubbingStartResponse (project_id vs job_id)
+    # even when the server accepts the job with task_submitted=True.
+    try:
+        client.dubbing.start(job_id)
+    except Exception as start_exc:
+        if "task_submitted" in str(start_exc) and "True" in str(start_exc):
+            pass
+        else:
+            raise
+
+    terminal = {"completed", "failed", "error", "cancelled", "partially_completed"}
+    deadline = time.monotonic() + DUBBING_POLL_TIMEOUT_SEC
+    last_status = "queued"
+    while time.monotonic() < deadline:
+        live = _retry(lambda: client.dubbing.get_live_status(job_id), attempts=2, base_delay=1.0)
+        ldata = getattr(live, "data", None)
+        last_status = str(getattr(ldata, "status", "") or "").lower()
+        if last_status in terminal:
+            if last_status in ("failed", "error", "cancelled"):
+                err_msg = getattr(ldata, "error_message", None) or f"status: {last_status}"
+                raise RuntimeError(f"Content Studio dubbing failed ({err_msg}).")
+            break
+        time.sleep(DUBBING_POLL_INTERVAL_SEC)
+    else:
+        raise TimeoutError("Content Studio dubbing timed out (>2.5 minutes). Please try again.")
+
+    # Export generation can trail job completion by a few seconds.
+    export_deadline = time.monotonic() + 60
+    dl_url = None
+    while time.monotonic() < export_deadline:
+        ex_resp = _retry(lambda: client.dubbing.get_export_status(job_id), attempts=2, base_delay=1.0)
+        ex_items = getattr(getattr(ex_resp, "data", None), "exports", None) or []
+        for item in ex_items:
+            if (
+                getattr(item, "export_type", "") == "audio"
+                and getattr(item, "target_language", "") == norm_target
+                and getattr(item, "download_url", None)
+            ):
+                dl_url = item.download_url
+                break
+        if dl_url:
+            break
+        time.sleep(3)
+
+    if not dl_url:
+        raise RuntimeError("Dubbed audio export did not produce a download link in time.")
+
+    parsed_url = urllib.parse.urlparse(dl_url)
+    if parsed_url.scheme != "https" or not parsed_url.netloc:
+        raise RuntimeError("Content Studio returned an invalid download URL.")
+
+    def _download() -> bytes:
+        with urllib.request.urlopen(dl_url, timeout=60) as resp:
+            chunks = []
+            total = 0
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_PDF_DOWNLOAD_BYTES:
+                    raise RuntimeError("Dubbed audio exceeded the 25 MB safety limit.")
+                chunks.append(chunk)
+            return b"".join(chunks)
+
+    return _retry(_download, attempts=2, base_delay=1.5)
 
 
 def load_progress() -> dict:
